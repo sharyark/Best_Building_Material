@@ -12,8 +12,8 @@ function Due({ value }: { value: unknown }) {
   const n = num(value)
   if (n === 0) return <span>{formatCurrency(0)}</span>
   return n > 0
-    ? <span style={{ color: '#2f8f4e' }}>{formatCurrency(n)} <small>to give</small></span>
-    : <span style={{ color: '#c0392b' }}>{formatCurrency(-n)} <small>owes us</small></span>
+    ? <span style={{ color: '#2f8f4e' }}>{formatCurrency(n)} <small>Cr · salary due</small></span>
+    : <span style={{ color: '#c0392b' }}>{formatCurrency(-n)} <small>Dr · advance due</small></span>
 }
 
 function Line({ label, value, strong }: { label: string; value: ReactNode; strong?: boolean }) {

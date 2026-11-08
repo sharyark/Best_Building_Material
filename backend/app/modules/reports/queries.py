@@ -73,8 +73,9 @@ def ledger(
     subtitle: str | None = None,
     sides: tuple[str, str] = ("Bill", "Wasool"),
     history: bool = False,
+    balance_kind: str | None = None,
 ) -> ReportTable:
-    """Date-wise entries with a running balance computed by a window function (debit-positive: + = lena).
+    """Date-wise entries with a running balance computed by a window function (debit-positive: + = Dr, they owe us).
 
     An edit or void posts a reversal of the old entry on the same day. By default both halves are left out, so
     the khata shows each document once, as it stands now; the balance is the same either way because the pair
@@ -137,7 +138,7 @@ def ledger(
         ],
         rows=rows,
         totals={"narration": "Kul / aakhri baqaya", "debit": total_dr, "credit": total_cr, "balance": closing},
-        meta={"opening": opening, "closing": closing},
+        meta={"opening": opening, "closing": closing, "balance_kind": balance_kind},
     )
 
 
@@ -148,7 +149,7 @@ def party_khata(db: Session, party_id: int, date_from: dt.date, date_to: dt.date
     kind = "Supplier" if party.type == "supplier" else "Customer"
     table = ledger(
         db, party.account_id, f"{kind} khata - {party.name}", date_from, date_to, sides=SIDES[party.type],
-        history=history,
+        history=history, balance_kind=party.type,
     )  # fmt: skip
     table.meta.update(party_id=party.id, party_name=party.name, phone=party.phone)
     return table
@@ -160,7 +161,14 @@ def staff_khata(db: Session, staff_id: int, date_from: dt.date, date_to: dt.date
     if staff is None:
         raise NotFound("Staff member not found")
     table = ledger(
-        db, staff.account_id, f"Labour khata - {staff.name}", date_from, date_to, sides=SIDES["staff"], history=history
+        db,
+        staff.account_id,
+        f"Labour khata - {staff.name}",
+        date_from,
+        date_to,
+        sides=SIDES["staff"],
+        history=history,
+        balance_kind="staff",
     )
     counts = {"present": 0, "half": 0, "absent": 0}
     for status, n in db.execute(

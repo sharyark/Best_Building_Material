@@ -16,9 +16,9 @@ type Entry = { side: 'dr' | 'cr'; amount: string }
 interface OpeningStock { material_id: number; qty: string; rate: string; date: string }
 
 const SIDE_LABELS: Record<Kind, [string, string]> = {
-  party: ['Lena hai (unhon ne dena hai)', 'Dena hai (hum ne dena hai)'],
-  staff: ['Advance diya hai (lena)', 'Tankhwah baqi hai (dena)'],
-  money_account: ['Haath mein paise', 'Overdraft (bank ko dena)'],
+  party: ['Receivable · Dr (they owe us)', 'Payable · Cr (we owe them)'],
+  staff: ['Advance given · Dr', 'Salary due · Cr'],
+  money_account: ['Cash in hand · Dr', 'Overdraft · Cr'],
 }
 
 function BalanceTable({ kind, rows, entries, onChange }: { kind: Kind; rows: { id: number; name: string; note?: string }[]; entries: Record<string, Entry>; onChange: (key: string, e: Entry) => void }) {

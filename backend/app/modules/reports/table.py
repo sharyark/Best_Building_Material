@@ -66,7 +66,25 @@ def fmt_date(value: Any) -> str:
     return value or ""
 
 
-def fmt_cell(value: Any, col_type: str) -> str:
+# [Dr hint, Cr hint] by whose khata it is; keep in step with DRCR_HINTS in frontend lib/format.ts
+DRCR_HINTS: dict[str, tuple[str, str]] = {
+    "customer": ("udhaar", "advance"),
+    "supplier": ("advance", "payable"),
+    "both": ("receivable", "payable"),
+    "staff": ("advance due", "salary due"),
+}
+
+
+def drcr_label(amount: Decimal, kind: str | None = None) -> str:
+    """Dr = they owe us, Cr = we owe them; with a kind, a plain-words hint follows, e.g. "Dr (udhaar)"."""
+    if amount == 0:
+        return ""
+    side = "Dr" if amount > 0 else "Cr"
+    hint = DRCR_HINTS.get(kind or "", ("", ""))[0 if amount > 0 else 1]
+    return f"{side} ({hint})" if hint else side
+
+
+def fmt_cell(value: Any, col_type: str, kind: str | None = None) -> str:
     if value is None or value == "":
         return ""
     if col_type == "money":
@@ -81,6 +99,5 @@ def fmt_cell(value: Any, col_type: str) -> str:
         return f"{Decimal(str(value)):.1f}%"
     if col_type == "drcr":
         amount = Decimal(str(value))
-        # + = lena (they owe us), - = dena (we owe them)
-        return f"{fmt_money(abs(amount))} {'lena' if amount > 0 else 'dena' if amount < 0 else ''}".strip()
+        return f"{fmt_money(abs(amount))} {drcr_label(amount, kind)}".strip()
     return str(value)

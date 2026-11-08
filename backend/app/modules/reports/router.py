@@ -62,7 +62,8 @@ def khata_share(party_id: int, db: DB, date_from: DateFrom = None, date_to: Date
         start = dt.date(2000, 1, 1)
     table = q.party_khata(db, party_id, start, end)
     closing = table.meta["closing"]
-    side = "aap ne dena hai" if closing > 0 else "hum ne dena hai" if closing < 0 else "hisaab barabar"
+    # Sent to the party, for whom our Dr is their Cr, so name who pays instead of using Dr/Cr.
+    side = "due from you" if closing > 0 else "payable by us" if closing < 0 else "settled"
     debit_word, credit_word = q.SIDES[party.type]
     last = [r for r in table.rows if r["type"] != "Opening"][-5:]
     lines = [
@@ -72,7 +73,7 @@ def khata_share(party_id: int, db: DB, date_from: DateFrom = None, date_to: Date
     message = (
         f"Assalam o Alaikum {party.name},\nAap ka khata {end:%d-%m-%Y} tak:\n"
         + ("\n".join(lines) + "\n" if lines else "")
-        + f"Baqaya: {fmt_money(abs(closing))} ({side})."
+        + f"Balance: {fmt_money(abs(closing))} ({side})."
     )
     digits = re.sub(r"\D", "", party.phone or "")
     url = f"https://wa.me/{digits}?text={quote(message)}" if digits else f"https://wa.me/?text={quote(message)}"

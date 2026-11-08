@@ -77,8 +77,8 @@ Jis din app shuru ho (misaal "Din 0"), us din tak purane register mein jo baqaya
 | Kya | Demo mein | Matlab |
 |---|---|---|
 | Cash (galla) | 50,000 | Galle mein itne paise hain |
-| Ali Builders | 20,000 (lena hai) | Customer ne purana udhaar dena hai |
-| Crusher X | 10,000 (dena hai) | Hum ne supplier ko dena hai |
+| Ali Builders | 20,000 Dr (udhaar) | Customer ka purana udhaar |
+| Crusher X | 10,000 Cr (payable) | Supplier ka hum par baqaya |
 | Yard ka maal | Ret 5 trolley @ 2,000 = 10,000 | Yard mein pehle se para maal |
 
 Ye sirf **ek dafa** hota hai. Galti ho to dobara daal dein; naya amount purane ki jagah le leta hai.
@@ -135,9 +135,9 @@ Trip pay har gaadi par lagta hai: tractor, dumper aur loader.
 
 | Khata | Columns | Baqaya |
 |---|---|---|
-| Customer | **Bill** (maal diya) · **Wasool** (paise mile) | "14,900 **lena**" = customer ne dena hai |
-| Supplier / pump | **Pay** (paise diye) · **Bill** (maal liya) | "10,000 **dena**" = hum ne dena hai |
-| Staff | **Pay** (diya / advance) · **Kamai** (tankhwah, trip) | lena = advance zyada, dena = un ka baqi |
+| Customer | **Bill** (maal diya) · **Wasool** (paise mile) | "14,900 **Dr (udhaar)**" = customer par due · "Cr (advance)" = customer ka paisa hamare paas |
+| Supplier / pump | **Pay** (paise diye) · **Bill** (maal liya) | "10,000 **Cr (payable)**" = hum par due · "Dr (advance)" = hum ne pehle de diya |
+| Staff | **Pay** (diya / advance) · **Kamai** (tankhwah, trip) | **Dr (advance due)** = worker se wapas aana hai · **Cr (salary due)** = hum ne dena hai |
 
 ---
 
@@ -147,8 +147,8 @@ Demo mein ye entries hain. Har din ke saath dekhein ke kis ka hisaab kaise badla
 
 | Din | Entry | Customer (Ali) | Supplier (Crusher X) | Cash | Yard (ret) |
 |---|---|---|---|---|---|
-| 0 | Opening balance | 20,000 lena | 10,000 dena | 50,000 | 5 trolley |
-| 1 | Purchase: 10 trolley @ 2,000, udhaar | | +20,000 → 30,000 dena | | +10 → 15 |
+| 0 | Opening balance | 20,000 Dr (udhaar) | 10,000 Cr (payable) | 50,000 | 5 trolley |
+| 1 | Purchase: 10 trolley @ 2,000, udhaar | | +20,000 → 30,000 Cr | | +10 → 15 |
 | 1 | Raju haazir (900) | | | | |
 | 2 | Challan: 3 trolley @ 3,300 = 9,900, udhaar | +9,900 → 29,900 | | | −3 → 12 |
 | 2 | Diesel Tractor-1, cash | | | −3,000 → 47,000 | |
@@ -164,12 +164,12 @@ Demo mein ye entries hain. Har din ke saath dekhein ke kis ka hisaab kaise badla
 
 | Kis ka | Baqaya | App mein kahan dekhein |
 |---|---|---|
-| Ali Builders | **14,900** humein lene hain | Reports > Party khata |
-| Crusher X | **10,000** humein dene hain | Reports > Party khata |
+| Ali Builders | **14,900 Dr (udhaar)** | Reports > Party khata |
+| Crusher X | **10,000 Cr (payable)** | Reports > Party khata |
 | Cash (galla) | **40,800** | Reports > Cash book / bank book |
 | Yard | **10 trolley ret**, qeemat 20,000 | Yard stock (ya Reports > Yard stock) |
 
-Dashboard par bhi yahi numbers aate hain: cash 40,800, lena 14,900, dena 10,000, stock 20,000.
+Dashboard par bhi yahi numbers aate hain: cash 40,800, receivable 14,900, payable 10,000, stock 20,000.
 
 ---
 
@@ -194,7 +194,7 @@ Client trip ke paise **har hafte** deta hai aur tankhwah **mahine ke aakhir**. I
 |---|---|
 | Mahana tankhwah | 15,000 |
 | Din 3: advance liya | −5,000 |
-| **Mahine ke aakhir dena hai** | **10,000** |
+| **Mahine ke aakhir salary due** | **10,000** |
 
 Trip ke paise de dene se tankhwah wala hissa nahi badalta. Woh 10,000 hi rehta hai.
 

@@ -13,7 +13,7 @@ from openpyxl.utils import get_column_letter
 
 from app.core.config import get_settings
 from app.core.money import money, qty
-from app.modules.reports.table import ReportTable, fmt_cell
+from app.modules.reports.table import ReportTable, drcr_label, fmt_cell
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 NUMERIC = {"money": "#,##0.00", "qty": "#,##0.###", "int": "#,##0", "drcr": "#,##0.00;[Red]-#,##0.00", "percent": "0.0"}
@@ -41,6 +41,10 @@ def to_xlsx(table: ReportTable) -> bytes:
         cell.fill = PatternFill("solid", fgColor="1F4E79")
         cell.alignment = Alignment(horizontal="center")
 
+    # Keep the cell a signed number (sums still work) but show it as "1,200.00 Dr (udhaar)" like the screen does.
+    kind = table.meta.get("balance_kind")
+    drcr_format = f'#,##0.00 "{drcr_label(Decimal(1), kind)}";#,##0.00 "{drcr_label(Decimal(-1), kind)}";0.00'
+
     def write(row: dict, bold: bool = False) -> None:
         values = []
         for c in table.columns:
@@ -53,7 +57,7 @@ def to_xlsx(table: ReportTable) -> bytes:
         ws.append(values)
         for cell, c in zip(ws[ws.max_row], table.columns, strict=True):
             if c.type in NUMERIC:
-                cell.number_format = NUMERIC[c.type]
+                cell.number_format = drcr_format if c.type == "drcr" else NUMERIC[c.type]
             if bold:
                 cell.font = Font(bold=True)
 
@@ -62,7 +66,7 @@ def to_xlsx(table: ReportTable) -> bytes:
     if table.totals:
         write({"_": None, **table.totals}, bold=True)
     for idx, col in enumerate(table.columns, start=1):
-        widest = max([len(col.label)] + [len(fmt_cell(r.get(col.key), col.type)) for r in table.rows[:200]])
+        widest = max([len(col.label)] + [len(fmt_cell(r.get(col.key), col.type, kind)) for r in table.rows[:200]])
         ws.column_dimensions[get_column_letter(idx)].width = min(max(widest + 2, 10), 50)
     ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
     buf = io.BytesIO()
@@ -111,10 +115,11 @@ NUMERIC_TYPES = {"money", "qty", "int", "drcr", "percent"}
 def to_pdf(table: ReportTable) -> bytes:
     esc = html.escape
     head = "".join(f'<th class="{"num" if c.type in NUMERIC_TYPES else ""}">{esc(c.label)}</th>' for c in table.columns)
+    kind = table.meta.get("balance_kind")
 
     def tr(row: dict, cls: str = "") -> str:
         tds = "".join(
-            f'<td class="{"num" if c.type in NUMERIC_TYPES else ""}">{esc(fmt_cell(row.get(c.key), c.type))}</td>'
+            f'<td class="{"num" if c.type in NUMERIC_TYPES else ""}">{esc(fmt_cell(row.get(c.key), c.type, kind))}</td>'
             for c in table.columns
         )
         return f'<tr class="{cls}">{tds}</tr>'

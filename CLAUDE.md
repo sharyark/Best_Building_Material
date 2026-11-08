@@ -8,7 +8,7 @@ Hisaab Portal replaces the paper registers of a small construction-material supp
 
 Two users, two login pages: the **owner/admin** (`/admin/login`: everything, including void, profit reports, users, opening balances, month lock, audit) and the **munshi/accountant** (`/accountant/login`: daily entries and edits only, no void or profit). `driver` and `customer` roles exist in the schema but their apps (phase 3) are not built.
 
-`ARCHITECTURE.md` is the spec (its VPS/Caddy deployment plan is no longer used); `README.md` has the run/CI details and the defaults chosen for open client questions; `INSTALL.md` is the client-PC setup guide and `MANUAL.md` a user manual (both Roman Urdu); keep MANUAL.md's numbers in step with `app/seed_small.py`.
+`ARCHITECTURE.md` is the spec (its VPS/Caddy deployment plan is no longer used); `README.md` has the run/CI details and the defaults chosen for open client questions; `INSTALL.md` is the client-PC setup guide and `MANUAL.md` a user manual (both Roman Urdu); keep MANUAL.md's numbers in step with `app/seed_small.py`. `req.txt` pins the exact tested Python/Node/tool versions.
 
 ## Commands
 
@@ -26,7 +26,7 @@ alembic revision --autogenerate -m "..."    # after model changes; CI runs `alem
 python -m app.seed [--reset] [--small]      # 45 days of demo data; --small = one of everything, one week (MANUAL.md walks through it); `python -m app.bootstrap` = only first admin
 uvicorn app.main:app --reload               # :8000, docs at /api/docs
 ```
-Local DB: `docker compose -f docker-compose.dev.yml up -d`, or set `DATABASE_URL=sqlite:///./dev.db` + `AUTO_CREATE_TABLES=true` in `backend/.env`. For local HTTP set `COOKIE_SECURE=false`.
+Local DB: `docker compose -f docker-compose.dev.yml up -d` (point `DATABASE_URL` at `127.0.0.1`, not `localhost`: on Windows each new connection otherwise waits ~2s on IPv6), or set `DATABASE_URL=sqlite:///./dev.db` + `AUTO_CREATE_TABLES=true` in `backend/.env`. For local HTTP set `COOKIE_SECURE=false`.
 
 Frontend (`cd frontend`):
 ```bash
@@ -61,7 +61,7 @@ E2E gotcha: login is rate-limited to 5/min/IP (DB-backed), so a full run can tri
 
 **Reports.** Each report builds a generic `ReportTable` that is rendered as JSON, Excel (openpyxl) or PDF (WeasyPrint); document PDFs (challan, invoice, voucher) are in `modules/reports`. Adding a report = one query function + registering it; the frontend `ReportPage` renders any table.
 
-**Frontend.** `src/app/` holds router (lazy routes, `RequireAuth`), `AuthContext` (`useAuth().can(perm)`, `usePermission`) and layout. `src/features/<area>/` per screen; shared building blocks in `src/components/` (`Field` with id-linked labels, `EntitySelect` with inline quick-add via `QuickAdd.tsx`, `DocPage`, `DocFormShell`, `ReportView`, `StatCard`/`HeroBanner`); `ReportPage` is in `features/reports/` and `CrudTable` (masters lists) in `features/masters/`. Data via TanStack Query; after any save, invalidate all queries (balances are cross-cutting). Forms are RHF + Zod. UI hides actions by permission, but the server is the real gate. Currency/locale come from `VITE_CURRENCY`/`VITE_LOCALE`; i18n scaffolding is English-only.
+**Frontend.** `src/app/` holds router (lazy routes, `RequireAuth`), `AuthContext` (`useAuth().can(perm)`, `usePermission`) and layout. `src/features/<area>/` per screen; shared building blocks in `src/components/` (`Field` with id-linked labels, `EntitySelect` with inline quick-add via `QuickAdd.tsx`, `DocPage`, `DocFormShell`, `ReportView`, `StatCard`/`HeroBanner`); `ReportPage` is in `features/reports/` and `CrudTable` (masters lists) in `features/masters/`. Data via TanStack Query; after any save, invalidate all queries (balances are cross-cutting) without awaiting it (`void qc.invalidateQueries()`), so Save doesn't wait for every screen to refetch. Forms are RHF + Zod. UI hides actions by permission, but the server is the real gate. Currency/locale come from `VITE_CURRENCY`/`VITE_LOCALE`; i18n scaffolding is English-only.
 
 **Deploy.** There is no server deployment: the portal runs on the client's PC with `dev_without_data.bat` (PostgreSQL in Docker via `docker-compose.dev.yml`, API and Vite directly on the PC; `alembic upgrade head` + `app.bootstrap` on every start, never demo data). Backups are by hand: `backup.bat` / `backup.sh` (`backup.ps1` does the work on Windows) write a checked `pg_dump -Fc` to `backups/` (git-ignored), keeping 28 days but at least the newest 4; `restore.bat` / `restore.sh` (`restore.ps1`) check the file, take a safety backup, then `pg_restore --clean --single-transaction`. In the `.sh` scripts `HISAAB_DB` overrides the database name for tests only. CI (`.github/workflows/ci.yml`) only lints, tests on Postgres and checks migrations; it builds and deploys nothing.
 
@@ -110,7 +110,7 @@ The owner asked for an attractive, moderate look: themed visuals, not "so much p
 
 - **Money**: `NUMERIC(14,2)` in the DB, `Decimal` in Python, decimal *strings* in JSON, never `float`/JS number for storage or posting. On screen use `formatMoney` / `formatCurrency` / `formatDrCr` from `lib/format.ts` (lakh grouping via `VITE_LOCALE`, currency from `VITE_CURRENCY`; backend default `Rs`). Debit-positive signed balances display as `Dr`/`Cr`.
 - **Quantities**: up to 3 decimals (`formatQty`); one unit per material.
-- **UI wording**: English only today; plain shop-floor words (challan, khata, munshi, bhara/freight), no accounting jargon (debit/credit/journal) in the accountant's screens. Put new user-facing strings through `i18n/en.ts` keys where the surrounding code does; many existing labels are still literal. API error `message`s are shown to users, so write them as full sentences a munshi can act on (e.g. `"This document is void and cannot be changed"`), and give every error a stable machine `code`.
+- **UI wording**: English only today; plain shop-floor words (challan, khata, munshi, bhara/freight); no "journal" in the accountant's screens. Balances use the standard **Dr/Cr** suffix (Dr = they owe us, Cr = we owe them) plus a hint by khata kind (`formatDrCr(v, kind)` / `<Money drcr kind>`; reports set `meta.balance_kind`; hints in `DRCR_HINTS` in `lib/format.ts` and `reports/table.py`, keep both in step), e.g. `Dr (udhaar)`, `Cr (salary due)`, and "receivable / payable / advance due / salary due" in sentences; never "lena/dena" (owner found it confusing). Text sent to a party (WhatsApp share) says "due from you" / "payable by us", since our Dr is their Cr. Put new user-facing strings through `i18n/en.ts` keys where the surrounding code does; many existing labels are still literal. API error `message`s are shown to users, so write them as full sentences a munshi can act on (e.g. `"This document is void and cannot be changed"`), and give every error a stable machine `code`.
 - **Voiding** requires a typed reason; there are no delete buttons or `DELETE` endpoints on financial documents.
 - **Dates**: ISO `YYYY-MM-DD` over the wire; document numbers are gap-free per financial year.
 - **Secrets**: `.env` is git-ignored; only `.env.example` files are committed.

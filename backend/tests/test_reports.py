@@ -43,6 +43,20 @@ def test_khata_running_balance_and_totals(world):
     assert k["totals"]["balance"] == "10800.00"
 
 
+def test_khata_balance_hints(world):
+    """Dr/Cr carries a plain-words hint by whose khata it is, on screen (meta) and in PDF/Excel."""
+    from app.modules.reports.table import fmt_cell
+
+    build_month(world)
+    k = world.get(f"/reports/khata/{world.customer['id']}")
+    assert k["meta"]["balance_kind"] == "customer"
+    assert world.get(f"/reports/staff-khata/{world.labourer['id']}")["meta"]["balance_kind"] == "staff"
+    assert fmt_cell("10800", "drcr", "customer") == "10,800.00 Dr (udhaar)"
+    assert fmt_cell("-800", "drcr", "staff") == "800.00 Cr (salary due)"
+    assert fmt_cell("-800", "drcr") == "800.00 Cr"
+    assert fmt_cell("0", "drcr", "staff") == "0.00"
+
+
 def test_khata_opening_balance_respects_date_range(world):
     build_month(world)
     tomorrow = TODAY + dt.timedelta(days=1)
