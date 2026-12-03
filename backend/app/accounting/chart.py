@@ -15,6 +15,7 @@ class Code:
     STAFF_PAYABLE = "2200"
     OPENING_EQUITY = "3000"
     SALES = "4000"
+    INVOICE_DISCOUNTS = "4090"
     FREIGHT = "4100"
     RENT = "4200"
     COGS = "5000"
@@ -41,6 +42,7 @@ SYSTEM_ACCOUNTS: list[tuple[str, str, str]] = [
     (Code.STAFF_PAYABLE, "Staff & Labour (Payable)", "liability"),
     (Code.OPENING_EQUITY, "Opening Balance Equity", "equity"),
     (Code.SALES, "Sales - Material", "income"),
+    (Code.INVOICE_DISCOUNTS, "Invoice Discounts Allowed", "income"),
     (Code.FREIGHT, "Income - Freight", "income"),
     (Code.RENT, "Income - Equipment Rent", "income"),
     (Code.COGS, "Cost of Goods Sold", "expense"),

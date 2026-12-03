@@ -141,10 +141,10 @@ def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
         )  # fmt: skip
         + "<table class='items'><tr><th>Material</th><th class='r'>Qty</th><th class='r'>Rate</th><th class='r'>Amount</th></tr>"
         f"<tr><td>{html.escape(material.name)}{' (half load)' if d.load_size == 'half' else ''}</td><td class='r'>{fmt_qty(d.qty)} {d.unit}</td>"
-        f"<td class='r'>{fmt_money(d.sale_rate)}</td><td class='r'>{fmt_money(d.sale_amount)}</td></tr>"
+        f"<td class='r'>{_printed_rate(d.sale_rate, d.discount_per_unit, d.discount_per_unit or d.extra_discount_per_unit)}</td><td class='r'>{fmt_money(d.sale_amount)}</td></tr>"
         + (
             f"<tr><td>{html.escape(extra.name)}</td><td class='r'>{fmt_qty(d.extra_qty)} {d.extra_unit}</td>"
-            f"<td class='r'>{fmt_money(d.extra_rate)}</td><td class='r'>{fmt_money(d.extra_amount)}</td></tr>"
+            f"<td class='r'>{_printed_rate(d.extra_rate, d.extra_discount_per_unit, d.discount_per_unit or d.extra_discount_per_unit)}</td><td class='r'>{fmt_money(d.extra_amount)}</td></tr>"
             if extra
             else ""
         )
@@ -158,23 +158,41 @@ def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
     return _pdf(_page("Delivery challan", d.challan_no, body), name)
 
 
+def _printed_rate(rate, discount, show_discount):
+    if discount:
+        return f"Original {fmt_money(rate)}<br>Discount {fmt_money(discount)}<br>Final {fmt_money(rate - discount)}"
+    return fmt_money(rate) + ("<br>—" if show_discount else "")
+
+
 def _challan_thermal(db: Session, d: Delivery, paper: str, customer, material, extra, site, vehicle, driver) -> bytes:
     cur = get_settings().currency_symbol
 
-    def item(label: str, qty_text: str, rate, amount) -> str:
+    def item(label: str, qty_text: str, rate, discount, amount) -> str:
         return (
             f"<tr><td colspan='2' class='item'>{html.escape(label)}</td></tr>"
-            f"<tr class='calc'><td>{html.escape(qty_text)} x {fmt_money(rate)}</td><td class='r'>{fmt_money(amount)}</td></tr>"
+            + (
+                f"<tr><td colspan='2'>Original {fmt_money(rate)} · Discount {fmt_money(discount)} per unit · Final {fmt_money(rate - discount)}</td></tr>"
+                if discount
+                else ""
+            )
+            + f"<tr class='calc'><td>{html.escape(qty_text)} x {fmt_money(rate - discount)}</td><td class='r'>{fmt_money(amount)}</td></tr>"
         )
 
     lines = item(
         material.name + (" (half load)" if d.load_size == "half" else ""),
         f"{fmt_qty(d.qty)} {d.unit}",
         d.sale_rate,
+        d.discount_per_unit,
         d.sale_amount,
     )
     if extra:
-        lines += item(extra.name, f"{fmt_qty(d.extra_qty)} {d.extra_unit}", d.extra_rate, d.extra_amount)
+        lines += item(
+            extra.name,
+            f"{fmt_qty(d.extra_qty)} {d.extra_unit}",
+            d.extra_rate,
+            d.extra_discount_per_unit,
+            d.extra_amount,
+        )
     if d.freight_amount:
         lines += f"<tr><td>Freight (bhara)</td><td class='r'>{fmt_money(d.freight_amount)}</td></tr>"
     total = d.sale_amount + d.freight_amount + d.extra_amount
@@ -214,9 +232,10 @@ def invoice_pdf(db: Session, invoice_id: int) -> Response:
     customer = db.get(Party, inv.customer_id)
     site = db.get(Site, inv.site_id) if inv.site_id else None
     lines = invoice_service.lines_of(db, inv) if inv.status == "active" else []
+    show_discount = any(ln.discount_per_unit for ln in lines)
     rows = "".join(
         f"<tr><td class='n'>{fmt_date(ln.date)}</td><td class='n'>{html.escape(ln.doc_no)}</td><td>{html.escape(ln.description)}</td>"
-        f"<td class='r'>{fmt_qty(ln.qty)} {ln.unit}</td><td class='r'>{fmt_money(ln.rate)}</td>"
+        f"<td class='r'>{fmt_qty(ln.qty)} {ln.unit}</td><td class='r'>{_printed_rate(ln.rate, ln.discount_per_unit, show_discount)}</td>"
         f"<td class='r'>{fmt_money(ln.amount)}</td></tr>"
         for ln in lines
     )
@@ -245,6 +264,11 @@ def invoice_pdf(db: Session, invoice_id: int) -> Response:
         "<th class='r'>Rate</th><th class='r'>Amount</th></tr>"
         + rows
         + f"<tr><td colspan='5' class='r'>Subtotal</td><td class='r'>{fmt_money(inv.subtotal)}</td></tr>"
+        + (
+            f"<tr><td colspan='5' class='r'>Invoice discount</td><td class='r'>-{fmt_money(inv.discount_amount)}</td></tr>"
+            if inv.discount_amount
+            else ""
+        )
         + tax_rows
         + f"<tr class='tot'><td colspan='5' class='r'>Total</td><td class='r'>{fmt_money(inv.total)}</td></tr></table>"
     )

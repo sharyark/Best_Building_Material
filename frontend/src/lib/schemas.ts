@@ -32,6 +32,8 @@ export const deliverySchema = z.object({
   /** UI only: which cement type rides on top of a trolley. */
   cement_type_id: optionalId,
   qty: positiveQty,
+  discount_per_unit: optionalMoney,
+  extra_discount_per_unit: optionalMoney,
   sale_rate: positiveMoney,
   freight_amount: moneyField.default('0'),
   vehicle_id: optionalId,
@@ -52,6 +54,8 @@ export const deliverySchema = z.object({
   /** Unticked = an order: saved and printed, but the khata, trip pay and stock change only once delivered. */
   delivered: z.boolean().default(false),
 }).superRefine((v, ctx) => {
+  if (Number(v.discount_per_unit) > Number(v.sale_rate)) ctx.addIssue({ code: 'custom', path: ['discount_per_unit'], message: 'Discount exceeds rate' })
+  if ((v.with_cement || v.other_half_id) && Number(v.extra_discount_per_unit) > Number(v.extra_rate)) ctx.addIssue({ code: 'custom', path: ['extra_discount_per_unit'], message: 'Discount exceeds rate' })
   if (!v.material_id) {
     const group = (v.material_pick ?? 0) < 0
     ctx.addIssue({ code: 'custom', path: [group ? 'material_id' : 'material_pick'], message: group ? 'Pick the type' : 'Required' })

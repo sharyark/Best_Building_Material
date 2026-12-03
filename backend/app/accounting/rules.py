@@ -100,5 +100,9 @@ def opening_stock(chart: Chart, value: Decimal) -> list[Line]:
     return [dr(chart.id(Code.INVENTORY), value), cr(chart.id(Code.OPENING_EQUITY), value)]
 
 
+def invoice_discount(chart: Chart, customer_account: int, discount: Decimal) -> list[Line]:
+    return [dr(chart.id(Code.INVOICE_DISCOUNTS), discount), cr(customer_account, discount)]
+
+
 def invoice_tax(chart: Chart, customer_account: int, tax: Decimal) -> list[Line]:
     return [dr(customer_account, tax), cr(chart.id(Code.OUTPUT_TAX), tax)]

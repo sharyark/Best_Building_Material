@@ -92,7 +92,13 @@ def _apply(
     d.unit = data.load_unit or material.unit
     d.stock_qty = q3(qty * masters.load_factor(material, data.load_unit))
     d.sale_rate = rate
-    d.sale_amount = money(qty * rate)
+    if data.discount_per_unit > rate:
+        raise DomainError("Discount exceeds the material rate.", code="DISCOUNT_EXCEEDS_RATE")
+    if data.extra_discount_per_unit and extra is None:
+        raise DomainError("Select a second material for its discount.", code="EXTRA_MATERIAL_REQUIRED")
+    d.discount_per_unit = data.discount_per_unit
+    d.extra_discount_per_unit = data.extra_discount_per_unit
+    d.sale_amount = money(qty * (rate - d.discount_per_unit))
     d.freight_amount = data.freight_amount
     d.vehicle_id = data.vehicle_id
     d.driver_id = data.driver_id
@@ -107,7 +113,9 @@ def _apply(
         d.extra_qty = data.extra_qty
         d.extra_unit = extra.unit
         d.extra_rate = extra_rate
-        d.extra_amount = money(data.extra_qty * extra_rate)
+        if d.extra_discount_per_unit > extra_rate:
+            raise DomainError("Discount exceeds the second material rate.", code="DISCOUNT_EXCEEDS_RATE")
+        d.extra_amount = money(data.extra_qty * (extra_rate - d.extra_discount_per_unit))
     # Cost is only known when the material actually leaves the yard (at the average cost of that moment).
     d.cost_rate = d.cost_amount = d.extra_cost_amount = money(ZERO)
     db.flush()
@@ -129,6 +137,9 @@ def _post(db: Session, d: Delivery, allow_negative: bool) -> None:
             source_id=d.id, allow_negative=allow_negative,
         )  # fmt: skip
         narration += f" + {d.extra_qty} {extra.unit} {extra.name}"
+    if d.discount_per_unit or d.extra_discount_per_unit:
+        gross = money(d.qty * d.sale_rate) + money((d.extra_qty or ZERO) * (d.extra_rate or ZERO))
+        narration += f" (discount {gross - d.sale_amount - d.extra_amount})"
     driver = db.get(Staff, d.driver_id) if d.driver_id else None
     entry = post(
         db,

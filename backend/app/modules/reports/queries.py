@@ -16,6 +16,7 @@ from app.core.errors import DomainError, NotFound
 from app.core.money import money, qty
 from app.modules.deliveries.models import Delivery
 from app.modules.expenses.models import Expense
+from app.modules.invoices.models import Invoice
 from app.modules.labour.models import Attendance, WageSettlement
 from app.modules.masters.models import Material, MoneyAccount, Party, Site, Staff, Vehicle
 from app.modules.payments.models import Payment
@@ -1021,6 +1022,19 @@ def dashboard(db: Session, *, with_profit: bool = False, on: dt.date | None = No
         pnl = monthly_pnl(db, month_from, today).meta
         profit = {k: str(money(pnl[k])) for k in ("income", "expense", "profit")}
 
+    sales_today = sales_between(today, today)
+    sales_month = sales_between(month_from, today)
+
+    def daily_and_monthly(model, amount):
+        return db.execute(
+            select(
+                func.coalesce(func.sum(case((model.date == today, amount), else_=0)), 0),
+                func.coalesce(func.sum(amount), 0),
+            ).where(model.status == "active", model.date.between(month_from, today))
+        ).one()
+
+    discount_today, discount_month = daily_and_monthly(Invoice, Invoice.discount_amount)
+    rental_today, rental_month = daily_and_monthly(Rental, Rental.amount)
     return {
         "date": today.isoformat(),
         "trips_today": trips_on(today),
@@ -1030,9 +1044,15 @@ def dashboard(db: Session, *, with_profit: bool = False, on: dt.date | None = No
         "pending_orders": db.scalar(
             select(func.count()).where(Delivery.status == "active", Delivery.delivered.is_(False))
         ),
-        "sales_today": str(sales_between(today, today)),
+        "sales_today": str(sales_today),
+        "invoice_discount_today": str(money(discount_today)),
+        "rental_today": str(money(rental_today)),
+        "net_sales_today": str(money(sales_today + rental_today - discount_today)),
+        "invoice_discount_month": str(money(discount_month)),
+        "rental_month": str(money(rental_month)),
+        "net_sales_month": str(money(sales_month + rental_month - discount_month)),
         "sales_yesterday": str(sales_between(yesterday, yesterday)),
-        "sales_month": str(sales_between(month_from, today)),
+        "sales_month": str(sales_month),
         "sales_prev_month": str(sales_between(prev_from, prev_to)),
         "daily": daily,
         "money_in_today": str(money(Decimal(moved_in))),

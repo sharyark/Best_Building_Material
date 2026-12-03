@@ -24,6 +24,7 @@ function InvoiceCreate({ onDone }: DocFormProps<Invoice, undefined>) {
   const clientRef = useRef(crypto.randomUUID())
   const [range, setRange] = useState<DateRange>([dayjs().startOf('month').format(API_DATE), today()])
   const [picked, setPicked] = useState<Set<string> | null>(null) // "d:12" / "r:7"; null = everything selected
+  const [discount, setDiscount] = useState<number | null>(null)
   const [tax, setTax] = useState(false)
   const [rate, setRate] = useState(5)
   const { control, handleSubmit, watch } = useForm<{ date: string; customer_id: number; site_id?: number | null }>({
@@ -36,29 +37,33 @@ function InvoiceCreate({ onDone }: DocFormProps<Invoice, undefined>) {
   const save = useSave<object, InvoiceDetail>('post', '/invoices', { successMessage: 'Bill created', onSuccess: onDone })
 
   const rows = useMemo(() => [
-    ...(data?.deliveries ?? []).map((d) => ({ key: `d:${d.id}`, id: d.id, kind: 'challan', no: d.challan_no, date: d.date, what: `${lookups.materialById.get(d.material_id)?.name ?? ''} ${formatQty(d.qty)} ${d.unit}`, amount: toNumber(d.sale_amount) + toNumber(d.freight_amount) })),
+    ...(data?.deliveries ?? []).map((d) => ({ key: `d:${d.id}`, id: d.id, kind: 'challan', no: d.challan_no, date: d.date, what: `${lookups.materialById.get(d.material_id)?.name ?? ''} ${formatQty(d.qty)} ${d.unit}`, amount: toNumber(d.sale_amount) + toNumber(d.extra_amount) + toNumber(d.freight_amount) })),
     ...(data?.rentals ?? []).map((r) => ({ key: `r:${r.id}`, id: r.id, kind: 'rental', no: r.rental_no, date: r.date, what: `${lookups.vehicleById.get(r.vehicle_id)?.name ?? ''} ${formatQty(r.qty)} ${r.basis}`, amount: toNumber(r.amount) })),
   ], [data, lookups.materialById, lookups.vehicleById])
   const selected = rows.filter((r) => (picked ? picked.has(r.key) : true))
-  const subtotal = selected.reduce((s, r) => s + r.amount, 0)
-  const taxAmount = tax ? subtotal * rate / 100 : 0
+  const subtotal = selected.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100
+  const netCents = Math.round(subtotal * 100) - Math.round((discount ?? 0) * 100)
+  const invalidDiscount = netCents < 0 || (discount ?? 0) < 0
+  const taxAmount = tax ? Math.round(netCents * Math.round(rate * 100) / 10000) / 100 : 0
 
   return (
     <DocFormShell
       saving={save.isPending}
       onSubmit={handleSubmit((v) => {
+        if (invalidDiscount) return
         save.mutate({
           date: v.date, customer_id: v.customer_id, site_id: v.site_id || null, period_from: range[0], period_to: range[1],
           delivery_ids: selected.filter((r) => r.kind === 'challan').map((r) => r.id),
           rental_ids: selected.filter((r) => r.kind === 'rental').map((r) => r.id),
+          discount_amount: (discount ?? 0).toFixed(2),
           is_tax_invoice: tax, tax_rate: tax ? String(rate) : '0', client_ref: clientRef.current,
         })
       })}
-      extra={<Typography.Text>Subtotal <Money value={subtotal} /> + tax <Money value={taxAmount} /> = <Typography.Text strong><Money value={subtotal + taxAmount} /></Typography.Text></Typography.Text>}
+      extra={<Typography.Text>Subtotal <Money value={subtotal} />{discount ? <> − discount <Money value={discount} /></> : null} + tax <Money value={taxAmount} /> = <Typography.Text strong><Money value={netCents / 100 + taxAmount} /></Typography.Text></Typography.Text>}
     >
       <Row gutter={12}>
         <Col xs={24} sm={8}><Field control={control} name="date" label="Bill date" required>{(f) => <DateField id={f.id} value={f.value} onChange={f.onChange} />}</Field></Col>
-        <Col xs={24} sm={16}><Field control={control} name="customer_id" label="Customer" required>{(f) => <EntitySelect id={f.id} options={optionsOf(lookups.customers)} value={f.value} onChange={(v) => { f.onChange(v); setPicked(null) }} allowClear={false} autoFocus />}</Field></Col>
+        <Col xs={24} sm={16}><Field control={control} name="customer_id" label="Customer" required>{(f) => <EntitySelect id={f.id} options={optionsOf(lookups.customers)} value={f.value} onChange={(v) => { f.onChange(v); setDiscount(null); setPicked(null) }} allowClear={false} autoFocus />}</Field></Col>
         <Col xs={24} sm={12}><Field control={control} name="site_id" label="Site (optional)">{(f) => <EntitySelect id={f.id} options={optionsOf(sites)} value={f.value} onChange={(v) => { f.onChange(v); setPicked(null) }} disabled={!customerId} placeholder="All sites" />}</Field></Col>
         <Col xs={24} sm={12}><div style={{ marginBottom: 12 }}><div style={{ marginBottom: 8 }}>Period</div><DateRangeField value={range} onChange={(r) => { setRange(r); setPicked(null) }} /></div></Col>
       </Row>
@@ -74,6 +79,8 @@ function InvoiceCreate({ onDone }: DocFormProps<Invoice, undefined>) {
         ]}
       />
       <Space style={{ margin: '12px 0' }} wrap>
+        <label>Invoice discount (Rs, optional) <InputNumber min={0} precision={2} value={discount} onChange={setDiscount} placeholder="0" /></label>
+        {invalidDiscount && <Typography.Text type="danger">Enter a discount between zero and the subtotal.</Typography.Text>}
         <Switch checked={tax} onChange={setTax} /> Tax invoice
         {tax && <>Tax rate <InputNumber min={0.01} max={100} value={rate} onChange={(v) => setRate(v ?? 0)} addonAfter="%" /></>}
       </Space>
@@ -91,7 +98,7 @@ function Lines({ inv }: { inv: Invoice }) {
         { title: 'Date', dataIndex: 'date', render: formatDate },
         { title: 'Details', dataIndex: 'description' },
         { title: 'Qty', align: 'right', render: (_, l) => `${formatQty(l.qty)} ${l.unit}` },
-        { title: 'Rate', dataIndex: 'rate', align: 'right', render: (v) => <Money value={v} /> },
+        { title: 'Rate', dataIndex: 'rate', align: 'right', render: (v, line) => toNumber(line.discount_per_unit) ? <><Money value={v} /> − <Money value={line.discount_per_unit} /> = <Money value={toNumber(v) - toNumber(line.discount_per_unit)} /></> : <Money value={v} /> },
         { title: 'Amount', dataIndex: 'amount', align: 'right', render: (v) => <Money value={v} /> },
       ]}
     />
@@ -107,6 +114,7 @@ export default function InvoicesPage() {
     { title: 'Period', render: (_, i) => `${formatDate(i.period_from)} – ${formatDate(i.period_to)}` },
     { title: 'Type', dataIndex: 'is_tax_invoice', render: (t: boolean) => (t ? <Tag color="blue">Tax invoice</Tag> : <Tag>Bill</Tag>) },
     { title: 'Subtotal', dataIndex: 'subtotal', align: 'right', render: (v) => <Money value={v} /> },
+    { title: 'Invoice discount', dataIndex: 'discount_amount', align: 'right', render: (v) => toNumber(v) ? <Money value={v} /> : '—' },
     { title: 'Tax', dataIndex: 'tax_amount', align: 'right', render: (v) => <Money value={v} /> },
     { title: 'Total', dataIndex: 'total', align: 'right', render: (v) => <Money value={v} bold /> },
   ]

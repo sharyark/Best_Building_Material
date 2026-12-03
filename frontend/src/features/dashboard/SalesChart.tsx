@@ -39,7 +39,7 @@ export function SalesChart({ days }: { days: Dashboard['daily'] }) {
                 title={
                   <>
                     <div><strong>{i === last ? 'Today' : dayjs(d.date).format('ddd, D MMM')}</strong></div>
-                    <div>Sales: {formatCurrency(v)}</div>
+                    <div>Delivered challans: {formatCurrency(v)}</div>
                     <div>{d.trips} trip{d.trips === 1 ? '' : 's'}</div>
                   </>
                 }
@@ -59,8 +59,8 @@ export function SalesChart({ days }: { days: Dashboard['daily'] }) {
         ))}
       </div>
       <table className="sr-only">
-        <caption>Daily sales, last 14 days</caption>
-        <thead><tr><th>Date</th><th>Sales</th><th>Trips</th></tr></thead>
+        <caption>Delivered challans, last 14 days</caption>
+        <thead><tr><th>Date</th><th>Delivered challans</th><th>Trips</th></tr></thead>
         <tbody>
           {days.map((d) => (
             <tr key={d.date}><td>{d.date}</td><td>{formatCurrency(d.sales)}</td><td>{d.trips}</td></tr>

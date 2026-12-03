@@ -55,3 +55,32 @@ def test_dashboard_for_a_chosen_day_and_its_money_lines(world, accountant):
     assert {r["type"] for r in out["rows"]} == {"Payment", "Expense"}
     inn = world.get("/reports/money-moves", date=str(yesterday), direction="in")
     assert inn["totals"]["amount"] == "4000.00" and inn["rows"][0]["account"] == world.cash["name"]
+
+
+def test_later_invoice_discount_on_dashboard(world):
+    import datetime as dt
+
+    yesterday = TODAY - dt.timedelta(days=1)
+    purchase(world)
+    delivery = challan(world, "2", date=str(yesterday), discount_per_unit="100")
+    challan(world, "1", delivered=False)
+    invoice = world.post(
+        "/invoices",
+        dict(
+            date=str(TODAY),
+            period_from=str(yesterday),
+            period_to=str(TODAY),
+            customer_id=world.customer["id"],
+            delivery_ids=[delivery["id"]],
+            discount_amount="500",
+        ),
+    )
+    prior = world.get("/reports/dashboard", on=str(yesterday))
+    assert Decimal(prior["net_sales_today"]) == 5800
+    current = world.get("/reports/dashboard")
+    assert Decimal(current["sales_today"]) == 0
+    assert Decimal(current["invoice_discount_today"]) == 500
+    assert Decimal(current["net_sales_today"]) == -500
+    assert Decimal(current["net_sales_month"]) == (5300 if yesterday.month == TODAY.month else -500)
+    world.post(f"/invoices/{invoice['id']}/void", {"reason": "cancel"}, expect=200)
+    assert Decimal(world.get("/reports/dashboard")["invoice_discount_today"]) == 0

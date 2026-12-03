@@ -23,6 +23,8 @@ class Delivery(Base, TimestampMixin, TxnMixin):
     unit: Mapped[str] = mapped_column(String(10))
     sale_rate: Mapped[Decimal] = mapped_column(Money)
     sale_amount: Mapped[Decimal] = mapped_column(Money)
+    discount_per_unit: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    extra_discount_per_unit: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
     freight_amount: Mapped[Decimal] = mapped_column(Money, default=0)
     # Sold by the dumper/loader bucket instead of the material's own unit; `qty`/`unit`/`sale_rate` are then
     # in loads, and `stock_qty` is what left the yard in the material's unit.
