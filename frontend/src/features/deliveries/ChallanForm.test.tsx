@@ -44,6 +44,7 @@ function setup(putResponses: ((c: InternalAxiosRequestConfig) => Promise<unknown
     if (url === '/masters/materials') return ok(config, page([
       { id: 2, name: 'Rait', unit: 'trolley', default_sale_rate: '3000', default_purchase_rate: '2000', hsn_code: null, dumper_qty: '3', dumper_rate: null, bucket_qty: null, bucket_rate: null, is_active: true },
       { id: 4, name: 'Crush', unit: 'trolley', default_sale_rate: '4600', default_purchase_rate: '3000', hsn_code: null, dumper_qty: null, dumper_rate: null, bucket_qty: null, bucket_rate: null, is_active: true },
+      { id: 6, name: 'Blocks', unit: 'piece', default_sale_rate: '92', is_active: true },
       { id: 3, name: 'Cement', unit: 'bag', default_sale_rate: '1500', default_purchase_rate: '1300', hsn_code: null, dumper_qty: null, dumper_rate: null, bucket_qty: null, bucket_rate: null, is_active: true },
     ]))
     if (url === '/masters/rate') {
@@ -188,6 +189,19 @@ describe('ChallanForm loads', () => {
     void onSaved
   }, 15_000)
 
+  it.each(['Tractor', 'Loader'])('adds bags to counted blocks on a %s', async (vehicle) => {
+    const puts = setup([(c) => ok(c, delivery)])
+    const onSaved = renderForm(vi.fn(), { ...delivery, material_id: 6, unit: 'piece', qty: '200', stock_qty: '200', sale_rate: '92' })
+    await screen.findByLabelText('Second material (optional)')
+    if (vehicle === 'Loader') await userEvent.click(screen.getByText('Loader'))
+    await userEvent.click(screen.getByLabelText('Second material (optional)'))
+    await userEvent.click(await screen.findByTitle('Cement (bag)'))
+    await userEvent.type(await screen.findByLabelText(/Cement \(bags\)/), '5')
+    await saveChanges()
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(puts[0]).toMatchObject({ material_id: 6, qty: '200', load_unit: null, extra_material_id: 3, extra_qty: '5', extra_rate: '1500' })
+  }, 20_000)
+
   it('full trolley + cement asks for bags and sends cement as the second material', async () => {
     const puts = setup([(c) => ok(c, delivery)])
     const onSaved = renderForm()
@@ -201,7 +215,7 @@ describe('ChallanForm loads', () => {
     await saveChanges()
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     expect(puts[0]).toMatchObject({ load_size: 'full', extra_material_id: 3, extra_qty: '20', extra_rate: '1500' })
-    expect(puts[0]).not.toHaveProperty('with_cement')
+    expect(puts[0]).not.toHaveProperty('with_second')
   }, 15_000)
 
   it('a dumper challan opens on Dumper, shows the trolley conversion and sends load_unit', async () => {
