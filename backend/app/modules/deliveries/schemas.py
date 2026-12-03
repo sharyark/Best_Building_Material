@@ -26,6 +26,8 @@ class DeliveryIn(EditableIn):
     sale_rate: PositiveMoney | None = None  # per full load/unit; omitted -> customer rate card / material default
     load_unit: Literal["dumper", "bucket"] | None = None
     load_size: Literal["full", "half"] = "full"
+    discount_per_unit: MoneyIn = Decimal("0")
+    extra_discount_per_unit: MoneyIn = Decimal("0")
     freight_amount: MoneyIn = Decimal("0")
     extra_material_id: int | None = None
     extra_qty: PositiveQty | None = None
@@ -62,6 +64,8 @@ class DeliveryOut(EditInfoOut):
     unit: str
     sale_rate: Decimal
     sale_amount: Decimal
+    discount_per_unit: Decimal
+    extra_discount_per_unit: Decimal
     freight_amount: Decimal
     load_unit: str | None
     load_size: str

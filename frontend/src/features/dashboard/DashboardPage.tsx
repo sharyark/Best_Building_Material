@@ -154,8 +154,16 @@ export default function DashboardPage() {
               foot={<Change now={d.trips_today} before={d.trips_yesterday} label={before} money={false} />} />
           </Col>
           <Col xs={12} lg={6}>
-            <TodayTile label="Sales" icon={<DollarOutlined />} value={rs(d.sales_today)} to={`/challans?date=${day}`}
+            <TodayTile label="Delivered challans" icon={<DollarOutlined />} value={rs(d.sales_today)} to={`/challans?date=${day}`}
               foot={<Change now={n(d.sales_today)} before={n(d.sales_yesterday)} label={before} />} />
+          </Col>
+          <Col xs={12} lg={6}>
+            <TodayTile label="Invoice discount" icon={<DollarOutlined />} value={rs(d.invoice_discount_today)}
+              foot="Confirmed on bills dated this day" />
+          </Col>
+          <Col xs={12} lg={6}>
+            <TodayTile label="Net sales" icon={<DollarOutlined />} value={rs(d.net_sales_today)}
+              foot={`Challans + rentals (${rs(d.rental_today)}) − invoice discount`} />
           </Col>
           <Col xs={12} lg={6}>
             <TodayTile label="Money received" icon={<ArrowDownOutlined style={{ color: GOOD }} />} value={rs(d.money_in_today)} to={moneyLink('in')}
@@ -226,15 +234,20 @@ export default function DashboardPage() {
       <Section title="How business is going" hint="Sales over the last two weeks and this month against last month">
         <Row gutter={[12, 12]}>
           <Col xs={24} lg={d.profit_month ? 16 : 24}>
-            <Card size="small" style={cardStyle} title="Sales, last 14 days">
+            <Card size="small" style={cardStyle} title="Delivered challans, last 14 days">
               <div className="month-line">
-                <span>This month so far <strong>{rs(d.sales_month)}</strong></span>
+                <span>Challans this month <strong>{rs(d.sales_month)}</strong></span>
                 {monthChange !== null && (
                   <span className="dash-change">
                     <span style={{ color: monthChange >= 0 ? GOOD : BAD }}>{monthChange >= 0 ? <ArrowUpOutlined /> : <ArrowDownOutlined />}</span>{' '}
                     {Math.abs(monthChange).toFixed(0)}% {monthChange >= 0 ? 'more' : 'less'} than the same days last month ({formatShort(d.sales_prev_month)})
                   </span>
                 )}
+              </div>
+              <div className="month-line">
+                <span>Rentals <strong>{rs(d.rental_month)}</strong></span>
+                <span>Invoice discount <strong>{rs(d.invoice_discount_month)}</strong></span>
+                <span>Net sales this month <strong>{rs(d.net_sales_month)}</strong></span>
               </div>
               <SalesChart days={d.daily} />
             </Card>

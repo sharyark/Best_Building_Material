@@ -151,6 +151,8 @@ export interface Delivery extends DocBase {
   material_id: number
   qty: Decimal
   unit: string
+  discount_per_unit: Decimal
+  extra_discount_per_unit: Decimal
   sale_rate: Decimal
   sale_amount: Decimal
   freight_amount: Decimal
@@ -237,12 +239,14 @@ export interface Invoice extends DocBase {
   period_from: string
   period_to: string
   subtotal: Decimal
+  discount_amount: Decimal
   tax_rate: Decimal
   tax_amount: Decimal
   total: Decimal
   is_tax_invoice: boolean
 }
 export interface InvoiceLine {
+  discount_per_unit: Decimal
   kind: 'challan' | 'rental'
   doc_id: number
   doc_no: string
@@ -355,6 +359,12 @@ export interface Dashboard {
   /** Challans saved as orders and not yet marked delivered (any date). */
   pending_orders: number
   trips_by_material: { material: string; unit: string; trips: number; qty: Decimal }[]
+  invoice_discount_today: Decimal
+  rental_today: Decimal
+  net_sales_today: Decimal
+  invoice_discount_month: Decimal
+  rental_month: Decimal
+  net_sales_month: Decimal
   sales_today: Decimal
   sales_yesterday: Decimal
   sales_month: Decimal

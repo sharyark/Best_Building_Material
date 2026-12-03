@@ -9,10 +9,18 @@ describe('format', () => {
   it('prefixes the currency', () => {
     expect(formatCurrency('1500')).toBe('Rs 1,500.00')
   })
-  it('shows signed balances as lena / dena', () => {
-    expect(formatDrCr('1200')).toBe('1,200.00 lena')
-    expect(formatDrCr('-300.5')).toBe('300.50 dena')
+  it('shows signed balances as Dr / Cr', () => {
+    expect(formatDrCr('1200')).toBe('1,200.00 Dr')
+    expect(formatDrCr('-300.5')).toBe('300.50 Cr')
     expect(formatDrCr(0)).toBe('0.00')
+  })
+  it('adds a plain-words hint for the khata kind', () => {
+    expect(formatDrCr('14900', 'customer')).toBe('14,900.00 Dr (udhaar)')
+    expect(formatDrCr('-500', 'customer')).toBe('500.00 Cr (advance)')
+    expect(formatDrCr('-10000', 'supplier')).toBe('10,000.00 Cr (payable)')
+    expect(formatDrCr('-10000', 'staff')).toBe('10,000.00 Cr (salary due)')
+    expect(formatDrCr('5000', 'staff')).toBe('5,000.00 Dr (advance due)')
+    expect(formatDrCr(0, 'staff')).toBe('0.00')
   })
   it('trims quantity decimals', () => {
     expect(formatQty('2.500')).toBe('2.5')

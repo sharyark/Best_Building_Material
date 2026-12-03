@@ -56,7 +56,10 @@ def create(db: Session, data: InvoiceIn) -> tuple[Invoice, bool]:
     subtotal = money(
         sum(d.sale_amount + d.freight_amount + d.extra_amount for d in deliveries) + sum(r.amount for r in rentals)
     )
-    tax = money(subtotal * data.tax_rate / 100) if data.is_tax_invoice else money(0)
+    if data.discount_amount > subtotal:
+        raise Conflict("Invoice discount exceeds subtotal.", code="DISCOUNT_EXCEEDS_SUBTOTAL")
+    net = subtotal - data.discount_amount
+    tax = money(net * data.tax_rate / 100) if data.is_tax_invoice else money(0)
     invoice = Invoice(
         invoice_no=next_doc_no(db, "invoice", data.date),
         client_ref=data.client_ref,
@@ -68,7 +71,8 @@ def create(db: Session, data: InvoiceIn) -> tuple[Invoice, bool]:
         subtotal=subtotal,
         tax_rate=data.tax_rate if data.is_tax_invoice else 0,
         tax_amount=tax,
-        total=subtotal + tax,
+        discount_amount=data.discount_amount,
+        total=net + tax,
         is_tax_invoice=data.is_tax_invoice,
         notes=data.notes,
     )
@@ -76,15 +80,20 @@ def create(db: Session, data: InvoiceIn) -> tuple[Invoice, bool]:
     db.flush()
     for doc in [*deliveries, *rentals]:
         doc.invoice_id = invoice.id
-    if tax > 0:
-        # Sales are already in the customer's khata from each challan; only the tax is new.
+    if tax or data.discount_amount:
+        chart = Chart(db)
+        lines = rules.invoice_tax(chart, customer.account_id, tax) if tax else []
+        narration = f"Tax on {invoice.invoice_no} ({data.tax_rate}%)"
+        if data.discount_amount:
+            lines.extend(rules.invoice_discount(chart, customer.account_id, data.discount_amount))
+            narration = f"{invoice.invoice_no} discount {data.discount_amount}" + (f", tax {tax}" if tax else "")
         entry = post(
             db,
             date=data.date,
             source_type="invoice",
             source_id=invoice.id,
-            narration=f"Tax on {invoice.invoice_no} ({data.tax_rate}%)",
-            lines=rules.invoice_tax(Chart(db), customer.account_id, tax),
+            narration=narration,
+            lines=lines,
         )
         invoice.journal_id = entry.id
     db.flush()
@@ -114,7 +123,7 @@ def lines_of(db: Session, invoice: Invoice) -> list[InvoiceLineOut]:
             InvoiceLineOut(
                 kind="challan", doc_id=d.id, doc_no=d.challan_no, date=d.date,
                 description=f"{materials.get(d.material_id, '')}" + (f" (+ freight {d.freight_amount})" if d.freight_amount else ""),
-                qty=d.qty, unit=d.unit, rate=d.sale_rate, amount=d.sale_amount + d.freight_amount,
+                qty=d.qty, unit=d.unit, rate=d.sale_rate, discount_per_unit=d.discount_per_unit, amount=d.sale_amount + d.freight_amount,
             )
         )  # fmt: skip
         if d.extra_material_id:
@@ -122,7 +131,7 @@ def lines_of(db: Session, invoice: Invoice) -> list[InvoiceLineOut]:
                 InvoiceLineOut(
                     kind="challan", doc_id=d.id, doc_no=d.challan_no, date=d.date,
                     description=materials.get(d.extra_material_id, ""),
-                    qty=d.extra_qty, unit=d.extra_unit, rate=d.extra_rate, amount=d.extra_amount,
+                    qty=d.extra_qty, unit=d.extra_unit, rate=d.extra_rate, discount_per_unit=d.extra_discount_per_unit, amount=d.extra_amount,
                 )
             )  # fmt: skip
     vehicles = {v.id: v.name for v in db.scalars(select(Vehicle))}

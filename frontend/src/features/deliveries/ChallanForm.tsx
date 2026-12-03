@@ -53,6 +53,8 @@ const blank = (last: Last): DeliveryForm => ({
   material_id: undefined,
   cement_type_id: null,
   qty: '',
+  discount_per_unit: '',
+  extra_discount_per_unit: '',
   sale_rate: '',
   freight_amount: '0',
   vehicle_id: last.vehicle_id ?? null,
@@ -145,6 +147,8 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           material_pick: delivery.material_id, cement_type_id: delivery.extra_material_id,
           // qty on the challan is already halved; the form edits the number of loads
           qty: delivery.load_size === 'half' ? String(toNumber(delivery.qty) * 2) : String(delivery.qty),
+          discount_per_unit: String(delivery.discount_per_unit ?? '0'),
+          extra_discount_per_unit: String(delivery.extra_discount_per_unit ?? '0'),
           sale_rate: String(delivery.sale_rate), freight_amount: String(delivery.freight_amount),
           vehicle_id: delivery.vehicle_id, driver_id: delivery.driver_id, notes: delivery.notes ?? '',
           trip_pay: String(delivery.trip_pay ?? '0'),
@@ -312,7 +316,10 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     rateTouched.current = false
   }
 
-  const total = round2(toNumber(qty) * loadsFactor * toNumber(rate) + toNumber(freight) + extraLineQty * toNumber(extraRate))
+  const [discount, extraDiscount] = useWatch({ control, name: ['discount_per_unit', 'extra_discount_per_unit'] })
+  const mainAmount = round2(toNumber(qty) * loadsFactor * (toNumber(rate) - toNumber(discount)))
+  const extraAmount = round2(extraLineQty * (toNumber(extraRate) - toNumber(extraDiscount)))
+  const total = round2(mainAmount + extraAmount + toNumber(freight))
   const paidNow = editing ? 0 : pay === 'full' ? total : pay === 'part' ? toNumber(paidAmount) : 0
   // Khata after this challan (when editing, the balance already includes it).
   const khataBalance = toNumber(khata?.balance)
@@ -337,6 +344,8 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
       const half = !with_cement && other_half_id && canSplitHalf ? other_half_id : null
       const body = {
         ...rest,
+        discount_per_unit: values.discount_per_unit || '0',
+        extra_discount_per_unit: with_cement || half ? values.extra_discount_per_unit || '0' : '0',
         site_id: values.site_id || null,
         vehicle_id: values.vehicle_id || null,
         driver_id: values.driver_id || null,
@@ -555,6 +564,12 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             {(f) => <MoneyInput {...f} onChange={(v) => { rateTouched.current = true; f.onChange(v) }} />}
           </Field>
         </Col>
+        <Col xs={12} sm={6} lg={5}>
+          <Field control={control} name="discount_per_unit" label="Discount per unit (Rs)">{(f) => <MoneyInput {...f} />}</Field>
+        </Col>
+        {extraMaterial && <Col xs={12} sm={6} lg={5}>
+          <Field control={control} name="extra_discount_per_unit" label={`${extraMaterial.name} discount per unit (Rs)`}>{(f) => <MoneyInput {...f} />}</Field>
+        </Col>}
         <Col xs={12} sm={6} lg={5}>
           <Field control={control} name="freight_amount" label="Freight (bhara)">{(f) => <MoneyInput {...f} />}</Field>
         </Col>

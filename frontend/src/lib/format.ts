@@ -24,12 +24,24 @@ export function formatQty(v: Num): string {
   return plain.format(toNumber(v))
 }
 
-/** Signed debit-positive balance -> "1,200.00 Dr" / "300.00 Cr". */
-export function formatDrCr(v: Num): string {
+/** Whose khata a balance belongs to; picks the plain-words hint shown after Dr/Cr. */
+export type BalanceKind = 'customer' | 'supplier' | 'both' | 'staff'
+
+// [Dr hint, Cr hint]; keep in step with DRCR_HINTS in backend reports/table.py
+const DRCR_HINTS: Record<BalanceKind, [string, string]> = {
+  customer: ['udhaar', 'advance'],
+  supplier: ['advance', 'payable'],
+  both: ['receivable', 'payable'],
+  staff: ['advance due', 'salary due'],
+}
+
+/** Signed debit-positive balance -> "1,200.00 Dr" / "300.00 Cr", plus a hint when the kind is known: "1,200.00 Dr (udhaar)". */
+export function formatDrCr(v: Num, kind?: BalanceKind | null): string {
   const n = toNumber(v)
   if (n === 0) return formatMoney(0)
-  // + = lena (they owe us), - = dena (we owe them); no debit/credit words on screen
-  return `${formatMoney(Math.abs(n))} ${n > 0 ? 'lena' : 'dena'}`
+  // Dr = they owe us (customer due, staff advance, cash in hand); Cr = we owe them (supplier or wages payable)
+  const hint = kind ? DRCR_HINTS[kind]?.[n > 0 ? 0 : 1] : undefined
+  return `${formatMoney(Math.abs(n))} ${n > 0 ? 'Dr' : 'Cr'}${hint ? ` (${hint})` : ''}`
 }
 
 /** Rounds a JS number to 2dp without float noise, as a string for the API. */

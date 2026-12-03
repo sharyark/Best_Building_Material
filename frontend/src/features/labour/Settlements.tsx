@@ -134,7 +134,7 @@ export default function Settlements() {
               {Number(preview.trip_pay) > 0 && <Descriptions.Item label="Trip pay (already in khata)"><Money value={preview.trip_pay} /></Descriptions.Item>}
               <Descriptions.Item label="Gross wages"><Money value={preview.gross} bold /></Descriptions.Item>
               <Descriptions.Item label="Advances in period"><Money value={preview.advances_in_period} /></Descriptions.Item>
-              <Descriptions.Item label="Baqaya"><Money value={preview.current_balance} drcr /></Descriptions.Item>
+              <Descriptions.Item label="Baqaya"><Money value={preview.current_balance} drcr kind="staff" /></Descriptions.Item>
             </Descriptions>
             {!preview.accrues_on_settlement && <p style={{ margin: '8px 0 0', color: '#8c8c8c' }}>Daily-wage workers already earned these wages day by day when attendance was saved. Settling records the period and any deduction.</p>}
             {canSettle && (
@@ -142,12 +142,12 @@ export default function Settlements() {
               <Space wrap align="end" style={{ marginTop: 12 }}>
                 <div>
                   <div>Advance / pichla baqaya</div>
-                  <div className="settle-advance"><Money value={preview.carried_forward} drcr bold /></div>
+                  <div className="settle-advance"><Money value={preview.carried_forward} drcr bold kind="staff" /></div>
                 </div>
                 <label htmlFor="cut-amount">Katoti (deduction)<div style={{ width: 170 }}><MoneyInput id="cut-amount" value={deductions} onChange={setDeductions} /></div></label>
                 <label htmlFor="cut-reason">Katoti ki wajah<div style={{ width: 200 }}><Select id="cut-reason" style={{ width: '100%' }} placeholder="Choose reason" value={reason} onChange={pickReason} options={REASONS} allowClear onClear={() => setReason(undefined)} /></div></label>
                 <label htmlFor="cut-detail">Detail<div style={{ width: 220 }}><Input id="cut-detail" value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={80} placeholder="e.g. 2 din, tyre phata" /></div></label>
-                <b>{net >= 0 ? <>Net payable: <Money value={net} bold /></> : <>Dena: 0 · <span style={{ color: '#b45309' }}><Money value={-net} /> us ne wapas karna hai (agle mahine kategi)</span></>}</b>
+                <b>{net >= 0 ? <>Net payable: <Money value={net} bold /></> : <>Net payable: 0 · <span style={{ color: '#b45309' }}>Advance due <Money value={-net} /> (deducted next month)</span></>}</b>
                 <Button type="primary" loading={save.isPending}
                   onClick={() => {
                     if (Number(deductions) > 0 && !reasonText) { message.warning('Choose why the pay is cut (Chutti, Jurmana...) so it shows in the khata.'); return }
@@ -166,7 +166,7 @@ export default function Settlements() {
                   }}>Save settlement</Button>
               </Space>
               <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
-                "Advance / pichla baqaya" khata se aata hai: har mahine ka advance (Payments &gt; Purpose "Advance") aur pichle mahine ka bacha hua hisaab. Is mein "lena" = us ne wapas karna hai, "dena" = hum ne pichla dena hai.
+                "Advance / pichla baqaya" khata se aata hai: har mahine ka advance (Payments &gt; Purpose "Advance") aur pichle mahine ka bacha hua hisaab. Is mein Dr = advance due (worker se wapas aana hai), Cr = salary due (pichli tankhwah baqi).
               </Typography.Text>
               {reason === 'Chutti' && preview.day_rate && (
                 <Typography.Text type="secondary" style={{ display: 'block', marginTop: 6 }}>

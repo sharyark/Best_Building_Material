@@ -36,7 +36,7 @@ function Customers() {
     { title: 'Name', dataIndex: 'name' },
     { title: 'Type', dataIndex: 'type', render: partyType },
     { title: 'Phone', dataIndex: 'phone' },
-    { title: 'Baqaya', dataIndex: 'balance', align: 'right', render: (v) => <Money value={v} drcr /> },
+    { title: 'Baqaya', dataIndex: 'balance', align: 'right', render: (v, r) => <Money value={v} drcr kind={r.type} /> },
   ]
   return (
     <CrudTable<Party & Record<string, unknown>>
@@ -56,7 +56,7 @@ function Suppliers() {
     { title: 'Name', dataIndex: 'name' },
     { title: 'Type', dataIndex: 'type', render: partyType },
     { title: 'Phone', dataIndex: 'phone' },
-    { title: 'Baqaya', dataIndex: 'balance', align: 'right', render: (v) => <Money value={v} drcr /> },
+    { title: 'Baqaya', dataIndex: 'balance', align: 'right', render: (v, r) => <Money value={v} drcr kind={r.type} /> },
   ]
   return (
     <CrudTable<Party & Record<string, unknown>>
@@ -123,7 +123,7 @@ function StaffTab() {
     { title: 'Pay type', dataIndex: 'wage_type', render: (v: string) => v.replace('_', ' ') },
     { title: 'Wage', dataIndex: 'wage_amount', align: 'right', render: (v) => <Money value={v} /> },
     { title: 'Trip rate', dataIndex: 'trip_rate', align: 'right', render: (v) => (Number(v) > 0 ? <Money value={v} /> : '-') },
-    { title: 'Baqaya', dataIndex: 'balance', align: 'right', render: (v) => <Money value={v} drcr /> },
+    { title: 'Baqaya', dataIndex: 'balance', align: 'right', render: (v) => <Money value={v} drcr kind="staff" /> },
   ]
   const fields: FieldSpec[] = [
     { name: 'name', label: 'Name', kind: 'text', required: true },
@@ -141,7 +141,7 @@ function MoneyAccounts() {
   const columns: ColumnsType<MoneyAccount> = [
     { title: 'Account', dataIndex: 'name' },
     { title: 'Kind', dataIndex: 'kind' },
-    // cash and bank: what is in hand, not lena/dena
+    // cash and bank: what is in hand, not a Dr/Cr balance
     { title: 'Balance', dataIndex: 'balance', align: 'right', render: (v) => <Money value={v} /> },
   ]
   const fields: FieldSpec[] = [

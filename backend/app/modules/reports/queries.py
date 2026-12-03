@@ -16,6 +16,7 @@ from app.core.errors import DomainError, NotFound
 from app.core.money import money, qty
 from app.modules.deliveries.models import Delivery
 from app.modules.expenses.models import Expense
+from app.modules.invoices.models import Invoice
 from app.modules.labour.models import Attendance, WageSettlement
 from app.modules.masters.models import Material, MoneyAccount, Party, Site, Staff, Vehicle
 from app.modules.payments.models import Payment
@@ -73,8 +74,9 @@ def ledger(
     subtitle: str | None = None,
     sides: tuple[str, str] = ("Bill", "Wasool"),
     history: bool = False,
+    balance_kind: str | None = None,
 ) -> ReportTable:
-    """Date-wise entries with a running balance computed by a window function (debit-positive: + = lena).
+    """Date-wise entries with a running balance computed by a window function (debit-positive: + = Dr, they owe us).
 
     An edit or void posts a reversal of the old entry on the same day. By default both halves are left out, so
     the khata shows each document once, as it stands now; the balance is the same either way because the pair
@@ -137,7 +139,7 @@ def ledger(
         ],
         rows=rows,
         totals={"narration": "Kul / aakhri baqaya", "debit": total_dr, "credit": total_cr, "balance": closing},
-        meta={"opening": opening, "closing": closing},
+        meta={"opening": opening, "closing": closing, "balance_kind": balance_kind},
     )
 
 
@@ -148,7 +150,7 @@ def party_khata(db: Session, party_id: int, date_from: dt.date, date_to: dt.date
     kind = "Supplier" if party.type == "supplier" else "Customer"
     table = ledger(
         db, party.account_id, f"{kind} khata - {party.name}", date_from, date_to, sides=SIDES[party.type],
-        history=history,
+        history=history, balance_kind=party.type,
     )  # fmt: skip
     table.meta.update(party_id=party.id, party_name=party.name, phone=party.phone)
     return table
@@ -160,7 +162,14 @@ def staff_khata(db: Session, staff_id: int, date_from: dt.date, date_to: dt.date
     if staff is None:
         raise NotFound("Staff member not found")
     table = ledger(
-        db, staff.account_id, f"Labour khata - {staff.name}", date_from, date_to, sides=SIDES["staff"], history=history
+        db,
+        staff.account_id,
+        f"Labour khata - {staff.name}",
+        date_from,
+        date_to,
+        sides=SIDES["staff"],
+        history=history,
+        balance_kind="staff",
     )
     counts = {"present": 0, "half": 0, "absent": 0}
     for status, n in db.execute(
@@ -1013,6 +1022,19 @@ def dashboard(db: Session, *, with_profit: bool = False, on: dt.date | None = No
         pnl = monthly_pnl(db, month_from, today).meta
         profit = {k: str(money(pnl[k])) for k in ("income", "expense", "profit")}
 
+    sales_today = sales_between(today, today)
+    sales_month = sales_between(month_from, today)
+
+    def daily_and_monthly(model, amount):
+        return db.execute(
+            select(
+                func.coalesce(func.sum(case((model.date == today, amount), else_=0)), 0),
+                func.coalesce(func.sum(amount), 0),
+            ).where(model.status == "active", model.date.between(month_from, today))
+        ).one()
+
+    discount_today, discount_month = daily_and_monthly(Invoice, Invoice.discount_amount)
+    rental_today, rental_month = daily_and_monthly(Rental, Rental.amount)
     return {
         "date": today.isoformat(),
         "trips_today": trips_on(today),
@@ -1022,9 +1044,15 @@ def dashboard(db: Session, *, with_profit: bool = False, on: dt.date | None = No
         "pending_orders": db.scalar(
             select(func.count()).where(Delivery.status == "active", Delivery.delivered.is_(False))
         ),
-        "sales_today": str(sales_between(today, today)),
+        "sales_today": str(sales_today),
+        "invoice_discount_today": str(money(discount_today)),
+        "rental_today": str(money(rental_today)),
+        "net_sales_today": str(money(sales_today + rental_today - discount_today)),
+        "invoice_discount_month": str(money(discount_month)),
+        "rental_month": str(money(rental_month)),
+        "net_sales_month": str(money(sales_month + rental_month - discount_month)),
         "sales_yesterday": str(sales_between(yesterday, yesterday)),
-        "sales_month": str(sales_between(month_from, today)),
+        "sales_month": str(sales_month),
         "sales_prev_month": str(sales_between(prev_from, prev_to)),
         "daily": daily,
         "money_in_today": str(money(Decimal(moved_in))),

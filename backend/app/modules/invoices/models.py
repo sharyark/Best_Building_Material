@@ -18,6 +18,7 @@ class Invoice(Base, TimestampMixin, TxnMixin):
     site_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("sites.id"), nullable=True)
     period_from: Mapped[dt.date] = mapped_column(Date)
     period_to: Mapped[dt.date] = mapped_column(Date)
+    discount_amount: Mapped[Decimal] = mapped_column(Money, server_default="0", default=0)
     subtotal: Mapped[Decimal] = mapped_column(Money)
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)
     tax_amount: Mapped[Decimal] = mapped_column(Money, default=0)

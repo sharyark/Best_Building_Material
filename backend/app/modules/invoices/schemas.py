@@ -5,6 +5,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.types import MoneyIn
 from app.modules.common_schemas import VoidIn  # noqa: F401
 from app.modules.deliveries.schemas import DeliveryOut
 from app.modules.rentals.schemas import RentalOut
@@ -18,6 +19,7 @@ class InvoiceIn(BaseModel):
     period_to: dt.date
     delivery_ids: list[int] = []
     rental_ids: list[int] = []
+    discount_amount: MoneyIn = Decimal("0")
     is_tax_invoice: bool = False
     tax_rate: Decimal = Field(default=Decimal("0"), ge=0, le=100, max_digits=5, decimal_places=2)
     notes: str | None = None
@@ -43,6 +45,7 @@ class InvoiceLineOut(BaseModel):
     qty: Decimal
     unit: str
     rate: Decimal
+    discount_per_unit: Decimal = Decimal("0")
     amount: Decimal
 
 
@@ -56,6 +59,7 @@ class InvoiceOut(BaseModel):
     site_id: int | None
     period_from: dt.date
     period_to: dt.date
+    discount_amount: Decimal
     subtotal: Decimal
     tax_rate: Decimal
     tax_amount: Decimal
