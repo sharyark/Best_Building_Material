@@ -29,8 +29,8 @@ export const deliverySchema = z.object({
   /** UI only: the material list's choice, a material id or a group (negative) whose type is picked next. */
   material_pick: z.number().int().nullable().optional(),
   material_id: z.number().int().positive().optional(),
-  /** UI only: which cement type rides on top of a trolley. */
-  cement_type_id: optionalId,
+  /** UI only: second material carried on the same trip. */
+  second_material_id: optionalId,
   qty: positiveQty,
   discount_per_unit: optionalMoney,
   extra_discount_per_unit: optionalMoney,
@@ -42,7 +42,7 @@ export const deliverySchema = z.object({
   trip_pay: optionalMoney,
   notes: z.string().max(500).optional().or(z.literal('')),
   load_size: z.enum(['full', 'half']).default('full'),
-  with_cement: z.boolean().default(false),
+  with_second: z.boolean().default(false),
   /** Half trolley split between two materials: the material of the other half. */
   other_half_id: optionalId,
   extra_qty: z.string().optional().or(z.literal('')),
@@ -55,16 +55,16 @@ export const deliverySchema = z.object({
   delivered: z.boolean().default(false),
 }).superRefine((v, ctx) => {
   if (Number(v.discount_per_unit) > Number(v.sale_rate)) ctx.addIssue({ code: 'custom', path: ['discount_per_unit'], message: 'Discount exceeds rate' })
-  if ((v.with_cement || v.other_half_id) && Number(v.extra_discount_per_unit) > Number(v.extra_rate)) ctx.addIssue({ code: 'custom', path: ['extra_discount_per_unit'], message: 'Discount exceeds rate' })
+  if ((v.with_second || v.other_half_id) && Number(v.extra_discount_per_unit) > Number(v.extra_rate)) ctx.addIssue({ code: 'custom', path: ['extra_discount_per_unit'], message: 'Discount exceeds rate' })
   if (!v.material_id) {
     const group = (v.material_pick ?? 0) < 0
     ctx.addIssue({ code: 'custom', path: [group ? 'material_id' : 'material_pick'], message: group ? 'Pick the type' : 'Required' })
   }
   if (v.pay !== 'credit' && !v.money_account_id) ctx.addIssue({ code: 'custom', path: ['money_account_id'], message: 'Pick cash or bank' })
   if (v.pay === 'part' && !(Number(v.paid_amount) > 0)) ctx.addIssue({ code: 'custom', path: ['paid_amount'], message: 'Enter the amount received' })
-  if (v.with_cement) {
-    if (!(Number(v.extra_qty) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_qty'], message: 'Enter the number of bags' })
-    if (!(Number(v.extra_rate) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_rate'], message: 'Enter the cement rate' })
+  if (v.with_second) {
+    if (!(Number(v.extra_qty) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_qty'], message: 'Enter the second quantity' })
+    if (!(Number(v.extra_rate) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_rate'], message: 'Enter the second rate' })
   } else if (v.other_half_id) {
     if (v.other_half_id === v.material_id) ctx.addIssue({ code: 'custom', path: ['other_half_id'], message: 'Pick a different material for the other half' })
     if (!(Number(v.extra_rate) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_rate'], message: 'Enter the rate' })

@@ -115,3 +115,30 @@ def test_half_trolley_shared_by_two_materials(world):
     assert Decimal(stock_of(world, crush["id"])["qty_on_hand"]) == Decimal("3.5")
     assert world.balance(world.customer["account_id"]) == "3800.0"
     assert_books_balance(world)
+
+
+def test_blocks_and_cement_share_one_trip_on_either_vehicle(world):
+    bags = cement(world)
+    blocks = world.post("/masters/materials", {"name": "Blocks", "unit": "piece", "default_sale_rate": "92"})
+    world.post(
+        "/purchases",
+        {
+            "date": TODAY.isoformat(),
+            "supplier_id": world.supplier["id"],
+            "lines": [{"material_id": blocks["id"], "qty": "400", "rate": "62"}],
+        },
+    )
+    for vehicle in (world.tractor, world.loader):
+        d = challan(
+            world,
+            "200",
+            material_id=blocks["id"],
+            vehicle_id=vehicle["id"],
+            extra_material_id=bags["id"],
+            extra_qty="5",
+        )
+        assert d["trips"] == 1 and d["unit"] == "piece" and d["extra_unit"] == "bag"
+    assert Decimal(stock_of(world, blocks["id"])["qty_on_hand"]) == 0
+    assert Decimal(stock_of(world, bags["id"])["qty_on_hand"]) == 90
+    assert Decimal(world.balance(world.customer["account_id"])) == 2 * (200 * 92 + 5 * 1500)
+    assert_books_balance(world)

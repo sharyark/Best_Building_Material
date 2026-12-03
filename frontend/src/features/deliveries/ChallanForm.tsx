@@ -51,7 +51,7 @@ const blank = (last: Last): DeliveryForm => ({
   site_id: null,
   material_pick: null,
   material_id: undefined,
-  cement_type_id: null,
+  second_material_id: null,
   qty: '',
   discount_per_unit: '',
   extra_discount_per_unit: '',
@@ -62,7 +62,7 @@ const blank = (last: Last): DeliveryForm => ({
   trip_pay: '',
   notes: '',
   load_size: 'full',
-  with_cement: false,
+  with_second: false,
   other_half_id: null,
   extra_qty: '',
   extra_rate: '',
@@ -144,7 +144,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
       ? {
           date: delivery.date, customer_id: delivery.customer_id, site_id: delivery.site_id, material_id: delivery.material_id,
           // the list shows a type's group once lookups load (see the sync effect below)
-          material_pick: delivery.material_id, cement_type_id: delivery.extra_material_id,
+          material_pick: delivery.material_id, second_material_id: delivery.extra_material_id,
           // qty on the challan is already halved; the form edits the number of loads
           qty: delivery.load_size === 'half' ? String(toNumber(delivery.qty) * 2) : String(delivery.qty),
           discount_per_unit: String(delivery.discount_per_unit ?? '0'),
@@ -154,8 +154,8 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           trip_pay: String(delivery.trip_pay ?? '0'),
           load_size: delivery.load_size,
           // a second loose material on a half load is the other half; anything else rode along (cement)
-          with_cement: delivery.extra_material_id !== null && !(delivery.load_size === 'half' && delivery.extra_unit === 'trolley'),
-          other_half_id: delivery.load_size === 'half' && delivery.extra_unit === 'trolley' ? delivery.extra_material_id : null,
+          with_second: delivery.extra_material_id !== null && !(!delivery.load_unit && delivery.load_size === 'half' && delivery.extra_unit === 'trolley'),
+          other_half_id: !delivery.load_unit && delivery.load_size === 'half' && delivery.extra_unit === 'trolley' ? delivery.extra_material_id : null,
           extra_qty: delivery.extra_qty ? String(toNumber(delivery.extra_qty)) : '',
           extra_rate: delivery.extra_rate ? String(delivery.extra_rate) : '',
           pay: 'credit', paid_amount: '', money_account_id: null, delivered: delivery.delivered,
@@ -164,11 +164,11 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
       // used is kept, so a batch of back-dated challans needs the date picked only once.
       : blank({ ...readLast(), date: undefined }),
   })
-  const [date, customerId, materialId, qty, rate, freight, loadSize, withCement, otherHalfId, extraQty, extraRate, pay, paidAmount, moneyAccountId] = useWatch({
+  const [date, customerId, materialId, qty, rate, freight, loadSize, withSecond, otherHalfId, extraQty, extraRate, pay, paidAmount, moneyAccountId] = useWatch({
     control,
-    name: ['date', 'customer_id', 'material_id', 'qty', 'sale_rate', 'freight_amount', 'load_size', 'with_cement', 'other_half_id', 'extra_qty', 'extra_rate', 'pay', 'paid_amount', 'money_account_id'],
+    name: ['date', 'customer_id', 'material_id', 'qty', 'sale_rate', 'freight_amount', 'load_size', 'with_second', 'other_half_id', 'extra_qty', 'extra_rate', 'pay', 'paid_amount', 'money_account_id'],
   })
-  const [materialPick, cementTypeId, delivered] = useWatch({ control, name: ['material_pick', 'cement_type_id', 'delivered'] })
+  const [materialPick, secondMaterialId, delivered] = useWatch({ control, name: ['material_pick', 'second_material_id', 'delivered'] })
   const alreadyDelivered = Boolean(delivery?.delivered)
   const balanceQuery = useGet<PartyBalance>(`/masters/parties/${customerId}/balance`, undefined, { enabled: Boolean(customerId), staleTime: 5_000 })
   // keepPreviousData would briefly show the last customer's khata; only trust a matching answer
@@ -221,18 +221,23 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     const one = lookups.materials.find((m) => /cement/i.test(m.name)) ?? lookups.materials.find((m) => m.unit === 'bag')
     return one ? [one] : []
   }, [lookups.materials])
-  const cement = cementTypes.find((m) => m.id === cementTypeId) ?? cementTypes[0]
-  const canAddCement = vehicleType === 'tractor_trolley' && loose && Boolean(cement) && cement?.id !== materialId
+  const independentSecond = vehicleType === 'loader' || (vehicleType === 'tractor_trolley' && !loose)
+  const secondOptions = (independentSecond ? lookups.materials : cementTypes).filter((m) => m.id !== materialId)
+  const second = secondOptions.find((m) => m.id === secondMaterialId)
+    ?? (!independentSecond && !secondMaterialId ? secondOptions[0] : undefined)
+  const canAddCement = vehicleType === 'tractor_trolley' && loose && secondOptions.length > 0
 
-  // Half loads and cement only make sense for loose material; drop them when they stop applying
-  // (not before master data has loaded, or an edited half load would flip to full).
   const ready = !lookups.loading
   useEffect(() => {
     if (ready && !loose && loadSize === 'half') setValue('load_size', 'full')
   }, [ready, loose, loadSize, setValue])
   useEffect(() => {
-    if (ready && !canAddCement && withCement) setValue('with_cement', false)
-  }, [ready, canAddCement, withCement, setValue])
+    if (ready && material && withSecond && (!second || (!independentSecond && !canAddCement))) {
+      setValue('with_second', false)
+      setValue('second_material_id', null)
+      setValue('extra_discount_per_unit', '')
+    }
+  }, [ready, material, second, independentSecond, canAddCement, withSecond, setValue])
   // Splitting a half trolley between two materials only applies to the tractor's half load.
   const canSplitHalf = vehicleType === 'tractor_trolley' && loose && loadSize === 'half'
   useEffect(() => {
@@ -241,8 +246,8 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   const halfMaterials = useMemo(() => lookups.materials.filter((m) => isLoose(m) && m.id !== materialId), [lookups.materials, materialId])
   const otherHalf = otherHalfId ? lookups.materialById.get(otherHalfId) : undefined
   // The second line on the challan: cement bags, or the other half of the trolley.
-  const extraMaterial = withCement ? cement : otherHalf
-  const extraLineQty = withCement ? toNumber(extraQty) : otherHalf ? toNumber(qty) / 2 : 0
+  const extraMaterial = withSecond ? second : otherHalf
+  const extraLineQty = withSecond ? toNumber(extraQty) : otherHalf ? toNumber(qty) / 2 : 0
 
   const loadsFactor = loadSize === 'half' ? 0.5 : 1
   const factor = loadFactor(material, loadUnit)
@@ -335,17 +340,17 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     if (editing && editReasonError(editReason)) return
     setSaving(true)
     try {
-      const { with_cement, other_half_id, extra_qty, extra_rate, pay: payHow, paid_amount, money_account_id, material_pick: _pick, cement_type_id: _cementType, ...rest } = values
+      const { with_second, other_half_id, extra_qty, extra_rate, pay: payHow, paid_amount, money_account_id, material_pick: _pick, second_material_id: _secondMaterial, ...rest } = values
       const paid = editing || payHow === 'credit' ? 0 : payHow === 'full' ? total : toNumber(paid_amount)
       if (payHow === 'full' && !editing && total <= 0) {
         message.error('The challan total is zero, so there is nothing to receive. Enter the rate first.')
         return
       }
-      const half = !with_cement && other_half_id && canSplitHalf ? other_half_id : null
+      const half = !with_second && other_half_id && canSplitHalf ? other_half_id : null
       const body = {
         ...rest,
         discount_per_unit: values.discount_per_unit || '0',
-        extra_discount_per_unit: with_cement || half ? values.extra_discount_per_unit || '0' : '0',
+        extra_discount_per_unit: with_second || half ? values.extra_discount_per_unit || '0' : '0',
         site_id: values.site_id || null,
         vehicle_id: values.vehicle_id || null,
         driver_id: values.driver_id || null,
@@ -354,9 +359,9 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         notes: values.notes || null,
         load_unit: loadUnit,
         load_size: loose ? values.load_size : 'full',
-        extra_material_id: with_cement && cement ? cement.id : half,
-        extra_qty: with_cement ? extra_qty : half ? halfOf(values.qty) : null,
-        extra_rate: with_cement || half ? extra_rate : null,
+        extra_material_id: with_second && second ? second.id : half,
+        extra_qty: with_second ? extra_qty : half ? halfOf(values.qty) : null,
+        extra_rate: with_second || half ? extra_rate : null,
         allow_negative_stock: allowNegative,
         ...(paid > 0
           ? { payment: { amount: paid.toFixed(2), money_account_id, mode: modeOf(lookups.moneyAccountById.get(money_account_id ?? -1)) } }
@@ -407,7 +412,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     { value: 'half', label: `Half ${typeInfo.load}` },
     ...(canAddCement ? [{ value: 'cement', label: `Full ${typeInfo.load} + cement` }] : []),
   ]
-  const loadValue = withCement ? 'cement' : loadSize
+  const loadValue = withSecond ? 'cement' : loadSize
 
   return (
     <Form layout="vertical" onFinish={handleSubmit((v) => submit(v, false))} autoComplete="off">
@@ -531,12 +536,14 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
                     value={loadValue}
                     options={loadOptions}
                     onChange={(v: string) => {
-                      if ((v === 'cement') !== withCement) {
+                      if ((v === 'cement') !== withSecond) {
                         // switching what rides along: the old second line's rate no longer applies
                         extraRateTouched.current = false
                         setValue('extra_rate', '')
                       }
-                      setValue('with_cement', v === 'cement')
+                      setValue('second_material_id', v === 'cement' ? secondOptions[0]?.id : null)
+                      setValue('extra_discount_per_unit', '')
+                      setValue('with_second', v === 'cement')
                       f.onChange(v === 'half' ? 'half' : 'full')
                     }}
                   />
@@ -581,15 +588,32 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           </Col>
         )}
       </Row>
-      {withCement && cement && (
+      {material && independentSecond && (
+        <Field control={control} name="second_material_id" label="Second material (optional)">
+          {(f) => (
+            <EntitySelect id={f.id} allowClear value={withSecond ? second?.id : undefined}
+              options={secondOptions.map((m) => ({ value: m.id, label: `${m.name} (${m.unit})` }))}
+              onChange={(id) => {
+                extraRateTouched.current = false
+                setValue('extra_qty', '')
+                setValue('extra_rate', '')
+                setValue('extra_discount_per_unit', '')
+                setValue('with_second', Boolean(id))
+                f.onChange(id ?? null)
+              }}
+            />
+          )}
+        </Field>
+      )}
+      {withSecond && second && (
         <Row gutter={12} className="challan-extra">
-          {cementTypes.length > 1 && (
+          {!independentSecond && secondOptions.length > 1 && (
             <Col xs={24} sm={12} lg={5}>
-              <Field control={control} name="cement_type_id" label="Cement type" required>
+              <Field control={control} name="second_material_id" label="Cement type" required>
                 {(f) => (
                   <EntitySelect id={f.id}
-                    options={cementTypes.map((m) => ({ value: m.id, label: `${m.name} · ${formatCurrency(m.default_sale_rate)}` }))}
-                    value={cement.id}
+                    options={secondOptions.map((m) => ({ value: m.id, label: `${m.name} · ${formatCurrency(m.default_sale_rate)}` }))}
+                    value={second.id}
                     allowClear={false}
                     onChange={(v) => {
                       f.onChange(v)
@@ -601,18 +625,18 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             </Col>
           )}
           <Col xs={12} sm={6} lg={4}>
-            <Field control={control} name="extra_qty" label={`${cement.name} (${cement.unit}s)`} required>
-              {(f) => <QtyInput {...f} addonAfter={cement.unit} inputMode="numeric" />}
+            <Field control={control} name="extra_qty" label={`${second.name} (${second.unit}s)`} required>
+              {(f) => <QtyInput {...f} addonAfter={second.unit} inputMode="numeric" />}
             </Field>
           </Col>
           <Col xs={12} sm={6} lg={5}>
-            <Field control={control} name="extra_rate" label={`${cement.name} rate (per ${cement.unit})`} required>
+            <Field control={control} name="extra_rate" label={`${second.name} rate (per ${second.unit})`} required>
               {(f) => <MoneyInput {...f} onChange={(v) => { extraRateTouched.current = true; f.onChange(v) }} />}
             </Field>
           </Col>
           <Col xs={24} sm={12} lg={15}>
             <Typography.Text type={toNumber(extraQty) > extraStock ? 'warning' : 'secondary'} className="challan-extra-hint">
-              Yard has {formatQty(extraStock)} {cement.unit} of {cement.name}
+              Yard has {formatQty(extraStock)} {second.unit} of {second.name}
             </Typography.Text>
           </Col>
         </Row>
