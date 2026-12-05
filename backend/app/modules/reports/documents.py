@@ -112,6 +112,12 @@ def _pdf(content: bytes, name: str) -> Response:
     )
 
 
+def _challan_transport(d: Delivery, vehicle, driver):
+    if d.local_pickup:
+        return [("Local pickup", "Collected" if d.delivered else "Awaiting pickup")]
+    return [("Vehicle", vehicle.name if vehicle else ""), ("Driver", driver.name if driver else "")]
+
+
 def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
     d = get_or_404(db, Delivery, delivery_id, "Challan")
     customer = db.get(Party, d.customer_id)
@@ -135,8 +141,7 @@ def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
                 ("Date", fmt_date(d.date)),
                 ("Customer", customer.name),
                 ("Site", site.name if site else ""),
-                ("Vehicle", vehicle.name if vehicle else ""),
-                ("Driver", driver.name if driver else ""),
+                *_challan_transport(d, vehicle, driver),
             ]
         )  # fmt: skip
         + "<table class='items'><tr><th>Material</th><th class='r'>Qty</th><th class='r'>Rate</th><th class='r'>Amount</th></tr>"
@@ -155,7 +160,7 @@ def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
         )
         + f"<tr class='tot'><td colspan='3'>Total</td><td class='r'>{fmt_money(d.sale_amount + d.freight_amount + d.extra_amount)}</td></tr></table>"
     )
-    return _pdf(_page("Delivery challan", d.challan_no, body), name)
+    return _pdf(_page("Pickup challan" if d.local_pickup else "Delivery challan", d.challan_no, body), name)
 
 
 def _printed_rate(rate, discount, show_discount):
@@ -210,8 +215,7 @@ def _challan_thermal(db: Session, d: Delivery, paper: str, customer, material, e
                 ("Date", fmt_date(d.date)),
                 ("Customer", customer.name),
                 ("Site", site.name if site else ""),
-                ("Vehicle", vehicle.name if vehicle else ""),
-                ("Driver", driver.name if driver else ""),
+                *_challan_transport(d, vehicle, driver),
             ]
         )  # fmt: skip
         + "</table><hr><table>"
@@ -223,7 +227,11 @@ def _challan_thermal(db: Session, d: Delivery, paper: str, customer, material, e
         + "<div class='sign'>Receiver signature</div>"
     )
     return _thermal(
-        paper, "Delivery challan", d.challan_no, body, void_reason=d.void_reason if d.status == "void" else None
+        paper,
+        "Pickup challan" if d.local_pickup else "Delivery challan",
+        d.challan_no,
+        body,
+        void_reason=d.void_reason if d.status == "void" else None,
     )
 
 

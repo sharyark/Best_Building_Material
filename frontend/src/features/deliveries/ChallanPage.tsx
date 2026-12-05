@@ -62,11 +62,11 @@ export default function ChallanPage() {
     { title: 'Qty', align: 'right', render: (_, d) => `${formatQty(d.qty)} ${d.unit}` },
     { title: 'Rate', dataIndex: 'sale_rate', align: 'right', render: (v) => <Money value={v} /> },
     { title: 'Amount', align: 'right', render: (_, d) => <Money value={Number(d.sale_amount) + Number(d.freight_amount) + Number(d.extra_amount)} bold /> },
-    { title: 'Vehicle', dataIndex: 'vehicle_id', render: (id: number | null) => (id ? lookups.vehicleById.get(id)?.name : '') },
+    { title: 'Vehicle', dataIndex: 'vehicle_id', render: (id: number | null, d) => d.local_pickup ? 'Local pickup' : (id ? lookups.vehicleById.get(id)?.name : '') },
     {
       title: 'Delivery',
       render: (_, d) =>
-        d.status !== 'active' ? null : d.delivered ? <Tag color="green">Delivered</Tag> : <Tag color="orange">Pending</Tag>,
+        d.status !== 'active' ? null : d.delivered ? <Tag color="green">{d.local_pickup ? 'Collected' : 'Delivered'}</Tag> : <Tag color="orange">{d.local_pickup ? 'Awaiting pickup' : 'Pending'}</Tag>,
     },
     { title: 'Status', render: (_, d) => <StatusTag status={d.status} reason={d.void_reason} edit={d} /> },
     {
@@ -92,7 +92,7 @@ export default function ChallanPage() {
 
   return (
     <>
-      <PageHeader title="Challans" subtitle="Trips out of the yard to customer sites" />
+      <PageHeader title="Challans" subtitle="Deliveries and customer pickups" />
       <Card size="small" title="New challan" style={{ marginBottom: 16 }}>
         <ChallanForm onPrint={(d) => void openFile(`/deliveries/${d.id}/pdf`, { paper: getPaper() }).catch(() => undefined)} />
       </Card>
@@ -100,7 +100,7 @@ export default function ChallanPage() {
       <Space wrap style={{ marginBottom: 12 }}>
         <DateRangeField disabled={delivered === false} value={range} onChange={(r) => { setRange(r); setPage(1) }} />
         <div style={{ width: 220 }}><EntitySelect options={optionsOf(lookups.customers)} value={customerId} onChange={(v) => { setCustomerId(v); setPage(1) }} placeholder="All customers" /></div>
-        <Select allowClear placeholder="Pending or delivered" style={{ width: 180 }} value={delivered} onChange={(v) => { setDelivered(v); setPage(1) }} options={[{ value: false, label: 'Pending orders' }, { value: true, label: 'Delivered' }]} />
+        <Select allowClear placeholder="Delivery / pickup status" style={{ width: 180 }} value={delivered} onChange={(v) => { setDelivered(v); setPage(1) }} options={[{ value: false, label: 'Pending orders' }, { value: true, label: 'Delivered / collected' }]} />
         <Select allowClear placeholder="Any status" style={{ width: 130 }} value={status} onChange={(v) => { setStatus(v); setPage(1) }} options={[{ value: 'active', label: 'Active' }, { value: 'void', label: 'Void' }]} />
       </Space>
       <Table<Delivery>

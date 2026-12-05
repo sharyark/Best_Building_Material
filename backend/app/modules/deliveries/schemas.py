@@ -18,6 +18,7 @@ class ChallanPaymentIn(BaseModel):
 
 
 class DeliveryIn(EditableIn):
+    local_pickup: bool = False
     date: dt.date
     customer_id: int
     site_id: int | None = None
@@ -80,6 +81,7 @@ class DeliveryOut(EditInfoOut):
     extra_cost_amount: Decimal
     vehicle_id: int | None
     driver_id: int | None
+    local_pickup: bool
     trips: int
     trip_pay: Decimal
     invoice_id: int | None

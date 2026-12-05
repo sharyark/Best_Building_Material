@@ -527,19 +527,20 @@ def fuel(db: Session, date_from: dt.date, date_to: dt.date, group_by: str = "veh
         v.id: v.name for v in db.scalars(select(Vehicle))
     }  # fmt: skip
     rows = []
-    for ref, fills, litres, amount, litre_amount, credit in db.execute(
+    for ref, fills, gallons, litres, amount, litre_amount, credit in db.execute(
         select(
-            key, func.count(), func.coalesce(func.sum(Expense.litres), 0), func.sum(Expense.amount),
+            key, func.count(), func.sum(Expense.gallons), func.coalesce(func.sum(Expense.litres), 0), func.sum(Expense.amount),
             func.coalesce(func.sum(case((Expense.litres.is_not(None), Expense.amount), else_=0)), 0), on_credit,
         )
         .where(Expense.category == "diesel", Expense.status == "active", Expense.date >= date_from, Expense.date <= date_to)
+        .where(Expense.fuel_batch_id.is_(None) if by_pump else or_(Expense.gallons.is_(None), Expense.fuel_batch_id.is_not(None)))
         .group_by(key)
     ):  # fmt: skip
         litres = Decimal(litres)
         rows.append(
             {
                 "name": names.get(ref, "") if ref else ("Paid in cash" if by_pump else "No vehicle"),
-                "fills": fills, "litres": qty(litres), "amount": money(Decimal(amount)),
+                "gallons": qty(gallons or ZERO), "fills": fills, "litres": qty(litres), "amount": money(Decimal(amount)),
                 # only entries that have litres count towards the average price
                 "avg_rate": money(Decimal(litre_amount) / litres) if litres else ZERO,
                 "on_credit": money(Decimal(credit)),
@@ -553,6 +554,7 @@ def fuel(db: Session, date_from: dt.date, date_to: dt.date, group_by: str = "veh
         columns=[
             Col("name", "Pump" if by_pump else "Vehicle"),
             Col("fills", "Fills", "int"),
+            Col("gallons", "Stock gallons", "qty"),
             Col("litres", "Litres", "qty"),
             Col("avg_rate", "Avg rate / litre", "money"),
             Col("amount", "Amount", "money"),
@@ -562,6 +564,7 @@ def fuel(db: Session, date_from: dt.date, date_to: dt.date, group_by: str = "veh
         totals={
             "name": "Total",
             "fills": sum(r["fills"] for r in rows),
+            "gallons": sum((r["gallons"] for r in rows), ZERO),
             "litres": total_litres,
             "amount": sum((r["amount"] for r in rows), ZERO),
             "on_credit": sum((r["on_credit"] for r in rows), ZERO),
@@ -945,7 +948,7 @@ def dashboard(db: Session, *, with_profit: bool = False, on: dt.date | None = No
         for name, unit, n, q in db.execute(
             select(Material.name, Material.unit, func.sum(Delivery.trips), func.sum(Delivery.stock_qty))
             .join(Material, Material.id == Delivery.material_id)
-            .where(active, Delivery.date == today)
+            .where(active, Delivery.date == today, Delivery.trips > 0)
             .group_by(Material.name, Material.unit)
             .order_by(func.sum(Delivery.trips).desc())
         )
@@ -1134,7 +1137,7 @@ def challan_register(
                 "customer": party.get(d.customer_id, ""),
                 "site": site.get(d.site_id, ""),
                 "material": material.get(d.material_id, ""),
-                "load": "Half" if d.load_size == "half" else "Full",
+                "load": "Local pickup" if d.local_pickup else ("Half" if d.load_size == "half" else "Full"),
                 "qty": d.qty,
                 "unit": d.unit,
                 "rate": d.sale_rate,
@@ -1149,7 +1152,9 @@ def challan_register(
                 "paid_now": paid.get(d.receipt_id),
                 "vehicle": vehicle.get(d.vehicle_id, ""),
                 "driver": staff.get(d.driver_id, ""),
-                "status": "Void" if d.status == "void" else ("Delivered" if d.delivered else "Pending"),
+                "status": "Void"
+                if d.status == "void"
+                else (("Collected" if d.local_pickup else "Delivered") if d.delivered else "Pending"),
                 "void_reason": d.void_reason or "",
                 "edited": _edited(d),
                 "notes": d.notes or "",

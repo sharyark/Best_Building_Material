@@ -65,3 +65,85 @@ def test_nightly_food_money_is_its_own_expense(world):
     bad = {"date": str(TODAY), "category": "food", "amount": "500", "litres": "2", "paid_via": "money_account",
            "money_account_id": world.cash["id"]}  # fmt: skip
     assert world.c.post("/api/v1/expenses", json=bad, headers=world.h).status_code == 422
+
+
+def test_stock_fuel_cost_and_reversal(world):
+    import uuid
+
+    batch = world.post(
+        "/expenses/fuel-stock",
+        dict(
+            date=str(TODAY),
+            party_id=world.pump["id"],
+            gallons="3",
+            litres="14",
+            rate_per_litre="280",
+            client_ref=str(uuid.uuid4()),
+        ),
+    )
+    assert Decimal(world.balance(world.pump["account_id"])) == -3920
+    assert not world.get("/reports/fuel")["rows"]
+
+    def issue(vehicle, gallons, expect=201):
+        return world.post(
+            "/expenses/fuel-issue",
+            dict(
+                date=str(TODAY),
+                fuel_batch_id=batch["id"],
+                vehicle_id=vehicle["id"],
+                gallons=gallons,
+                client_ref=str(uuid.uuid4()),
+            ),
+            expect=expect,
+        )
+
+    first = issue(world.tractor, "1")
+    assert Decimal(first["litres"]) == Decimal("4.667")
+    assert Decimal(world.get("/expenses/fuel-stock")[0]["gallons"]) == 2
+    issue(world.loader, "3", 409)
+    second = issue(world.loader, "2")
+    assert not world.get("/expenses/fuel-stock")
+    for group in ("pump", "vehicle"):
+        totals = world.get("/reports/fuel", group_by=group)["totals"]
+        assert Decimal(totals["amount"]) == 3920 and Decimal(totals["litres"]) == 14
+    assert Decimal(world.balance(world.pump["account_id"])) == -3920
+
+    def void(doc, expect=200):
+        world.post(f"/expenses/{doc['id']}/void", {"reason": "correction"}, expect=expect)
+
+    void(batch, 409)
+    void(first)
+    assert Decimal(world.get("/expenses/fuel-stock")[0]["gallons"]) == 1
+    void(second)
+    void(batch)
+    assert Decimal(world.balance(world.pump["account_id"])) == 0
+
+
+def test_cash_stock_purchase_and_issue_retry(world):
+    import uuid
+
+    batch = world.post(
+        "/expenses/fuel-stock",
+        dict(
+            date=str(TODAY),
+            party_id=world.pump["id"],
+            money_account_id=world.cash["id"],
+            gallons="10",
+            litres="50",
+            rate_per_litre="280",
+            client_ref=str(uuid.uuid4()),
+        ),
+    )
+    body = dict(
+        date=str(TODAY),
+        fuel_batch_id=batch["id"],
+        vehicle_id=world.tractor["id"],
+        gallons="2",
+        client_ref=str(uuid.uuid4()),
+    )
+    first = world.post("/expenses/fuel-issue", body)
+    assert first["id"] == world.post("/expenses/fuel-issue", body)["id"]
+    assert Decimal(world.balance(world.cash["account_id"])) == -14000
+    assert Decimal(world.balance(world.pump["account_id"])) == 0
+    assert Decimal(world.get("/expenses/fuel-stock")[0]["amount"]) == 11200
+    assert Decimal(world.get("/reports/fuel")["totals"]["amount"]) == 2800

@@ -16,6 +16,7 @@ vi.mock('@/app/AuthContext', () => ({
 const page = <T,>(items: T[]) => ({ items, total: items.length, page: 1, size: 500 })
 
 const delivery: Delivery = {
+  local_pickup: false,
   id: 7, challan_no: 'CH/2026-27/00007', date: '2026-10-17', customer_id: 1, site_id: null, material_id: 2, qty: '5.000', unit: 'trolley',
   discount_per_unit: '0.00', extra_discount_per_unit: '0.00',
   sale_rate: '3000.00', sale_amount: '15000.00', freight_amount: '0.00', cost_rate: '2000.0000', cost_amount: '10000.00',
@@ -59,6 +60,8 @@ function setup(putResponses: ((c: InternalAxiosRequestConfig) => Promise<unknown
       posts.push(JSON.parse(String(config.data)))
       return ok(config, { ...delivery, receipt_id: 77 })
     }
+    if (url === '/masters/vehicles/7/driver')
+      return ok(config, { driver_id: 8, regular_driver_id: 8, allowed_driver_ids: [8], locked: true })
     if (url.startsWith('/masters/')) return ok(config, page([]))
     if (url === '/stock') return ok(config, [{ material_id: 2, material_name: 'Rait', unit: 'trolley', qty_on_hand: '2.000', avg_cost: '2000', value: '4000' }])
     if (config.method === 'put') {
@@ -245,6 +248,30 @@ describe('ChallanForm payment (new challan)', () => {
     await userEvent.type(screen.getByLabelText('Trolleys'), '2')
     await waitFor(() => expect(screen.getByText(/^Total:/).textContent).toMatch(/6,000/))
   }
+
+  it('clears remembered transport and sells bags as a local pickup', async () => {
+    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_type: 'loader', vehicle_id: 7, driver_id: 8 }))
+    setup([])
+    renderForm(vi.fn(), null)
+    await userEvent.click(screen.getByText('Local pickup'))
+    expect(screen.queryByLabelText('Driver')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Freight (bhara)')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Customer'))
+    await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
+    await userEvent.click(screen.getByLabelText('Material'))
+    await userEvent.click((await screen.findAllByTitle('Cement (bag)'))[0])
+    await userEvent.type(screen.getByLabelText('Qty'), '5')
+    await waitFor(() => expect(screen.getByText(/^Total:/).textContent).toMatch(/7,500/))
+    const collected = screen.getByRole('checkbox', { name: /Customer collected/ })
+    expect(collected).not.toBeChecked()
+    await userEvent.click(collected)
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      local_pickup: true, delivered: true, material_id: 3, qty: '5',
+      vehicle_id: null, driver_id: null, trip_pay: null, freight_amount: '0', load_unit: null,
+    })
+  }, 20_000)
 
   it('opens on today even if the last challan was on an older date', async () => {
     localStorage.setItem('hisaab.challan.last', JSON.stringify({ date: '2026-01-15', vehicle_type: 'tractor_trolley' }))
