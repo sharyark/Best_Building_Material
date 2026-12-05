@@ -144,6 +144,7 @@ export interface Purchase extends DocBase {
   lines: PurchaseLine[]
 }
 export interface Delivery extends DocBase {
+  local_pickup: boolean
   challan_no: string
   date: string
   customer_id: number
@@ -218,6 +219,8 @@ export interface StaffDues {
 }
 export type ExpenseCategory = 'diesel' | 'food' | 'repair' | 'tyre' | 'insurance' | 'toll' | 'office' | 'misc'
 export interface Expense extends DocBase {
+  gallons: Decimal | null
+  fuel_batch_id: number | null
   voucher_no: string
   date: string
   category: ExpenseCategory
@@ -227,7 +230,7 @@ export interface Expense extends DocBase {
   /** Fuel only: the pump's price; amount = litres x rate. */
   rate_per_litre: Decimal | null
   meter_reading: Decimal | null
-  paid_via: 'money_account' | 'party_credit'
+  paid_via: 'money_account' | 'party_credit' | 'fuel_stock'
   money_account_id: number | null
   party_id: number | null
 }

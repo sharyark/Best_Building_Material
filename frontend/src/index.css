@@ -21,7 +21,11 @@ body { margin: 0; background: #f5f7fa; }
 @media (max-width: 600px) { .hero-art { opacity: .22; } }
 
 /* Challan: vehicle type picker sits above the form, large for thumbs. */
-.challan-vehicle-type { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-width: 460px; }
+.challan-vehicle-type { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-width: 560px; }
+@media (max-width: 640px) {
+  .challan-vehicle-type .ant-segmented-group { flex-wrap: wrap; }
+  .challan-vehicle-type .ant-segmented-block .ant-segmented-item { flex: 0 0 50%; }
+}
 .challan-vehicle-type .ant-segmented-item-selected { background: #1f4e79; color: #fff; }
 .challan-extra { background: #f3f7fb; border-radius: 10px; padding: 10px 6px 0; margin: 0 0 12px !important; }
 .challan-extra-hint { display: inline-block; margin-top: 34px; }

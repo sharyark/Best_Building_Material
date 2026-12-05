@@ -45,7 +45,7 @@ interface Props<T extends Doc, P> {
   thermalPrint?: boolean
   modalWidth?: number
   /** Documents without an edit flow (e.g. invoices are voided and re-issued). */
-  editable?: boolean
+  editable?: boolean | ((doc: T) => boolean)
   expandedRender?: (d: T) => React.ReactNode
   /** Shown between the header and the list filters, e.g. an export card. */
   beforeList?: React.ReactNode
@@ -80,7 +80,7 @@ export function DocPage<T extends Doc, P = undefined>({
       render: (_, d) => (
         <Space size={4}>
           {printUrl && <PrintButton url={printUrl(d)} thermal={thermalPrint} />}
-          {editable && canUpdate && d.status === 'active' && (
+          {(typeof editable === 'function' ? editable(d) : editable) && canUpdate && d.status === 'active' && (
             <Button size="small" icon={<EditOutlined />} disabled={Boolean(d.invoice_id)} title={d.invoice_id ? 'On an invoice: void the invoice first' : 'Edit'} onClick={() => setModal({ doc: d })} />
           )}
           {d.status === 'active' && (

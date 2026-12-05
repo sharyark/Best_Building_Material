@@ -51,6 +51,8 @@ class ExpenseOut(EditInfoOut):
     category: str
     vehicle_id: int | None
     amount: Decimal
+    gallons: Decimal | None
+    fuel_batch_id: int | None
     litres: Decimal | None
     rate_per_litre: Decimal | None
     meter_reading: Decimal | None
@@ -61,6 +63,25 @@ class ExpenseOut(EditInfoOut):
     status: str
     void_reason: str | None
     notes: str | None
+
+
+class FuelMovement(BaseModel):
+    date: dt.date
+    gallons: PositiveQty
+    client_ref: uuid.UUID
+
+
+class FuelPurchase(FuelMovement):
+    party_id: int
+    litres: PositiveQty
+    rate_per_litre: PositiveMoney
+    # Omitted account means pump credit.
+    money_account_id: int | None = None
+
+
+class FuelIssue(FuelMovement):
+    fuel_batch_id: int
+    vehicle_id: int
 
 
 class FuelRate(BaseModel):

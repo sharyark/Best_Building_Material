@@ -18,6 +18,8 @@ import { formatDate, today } from '@/lib/date'
 import { formatCurrency, formatQty, toNumber } from '@/lib/format'
 import { expenseSchema, type ExpenseForm } from '@/lib/schemas'
 
+import { FuelStock } from './FuelStock'
+
 const LABEL: Record<string, string> = { diesel: 'Fuel (diesel)', food: 'Food (khana)' }
 const CATEGORIES = ['diesel', 'food', 'repair', 'tyre', 'insurance', 'toll', 'office', 'misc'].map((c) => ({ value: c, label: LABEL[c] ?? c }))
 /** litres x rate, rounded to paisa like the server. */
@@ -35,7 +37,7 @@ function ExpenseFormView({ doc, preset, onDone }: DocFormProps<Expense, Preset>)
     defaultValues: {
       date: doc?.date ?? today(), category: doc?.category ?? preset?.category ?? 'diesel', vehicle_id: doc?.vehicle_id ?? null,
       amount: doc ? String(doc.amount) : '', litres: doc?.litres ? String(doc.litres) : '', rate_per_litre: doc?.rate_per_litre ? String(doc.rate_per_litre) : '', meter_reading: doc?.meter_reading ? String(doc.meter_reading) : '',
-      paid_via: doc?.paid_via ?? 'money_account', money_account_id: doc?.money_account_id ?? cashFirst(lookups.moneyAccounts) ?? null,
+      paid_via: doc?.paid_via === 'party_credit' ? 'party_credit' : 'money_account', money_account_id: doc?.money_account_id ?? cashFirst(lookups.moneyAccounts) ?? null,
       party_id: doc?.party_id ?? null, notes: doc?.notes ?? '',
     },
   })
@@ -137,17 +139,21 @@ export default function ExpensesPage() {
   const columns: ColumnsType<Expense> = [
     { title: 'Voucher', dataIndex: 'voucher_no' },
     { title: 'Date', dataIndex: 'date', render: formatDate },
-    { title: 'Category', dataIndex: 'category', render: (c: string) => <Tag color={c === 'diesel' ? 'gold' : c === 'food' ? 'green' : 'default'}>{c === 'diesel' ? 'fuel' : c === 'food' ? 'khana' : c}</Tag> },
+    { title: 'Category', dataIndex: 'category', render: (c: string, e) => <Tag color={c === 'diesel' ? 'gold' : c === 'food' ? 'green' : 'default'}>{e.fuel_batch_id ? 'Stock issued' : e.gallons ? 'Stock bought' : c === 'diesel' ? 'fuel' : c === 'food' ? 'khana' : c}</Tag> },
     { title: 'Vehicle', dataIndex: 'vehicle_id', render: (id: number | null) => (id ? lookups.vehicleById.get(id)?.name : '') },
+    { title: 'Gallons', dataIndex: 'gallons', align: 'right', render: (v) => v ? formatQty(v) : '' },
+    { title: 'Pump', render: (_, e) => e.gallons && e.party_id ? lookups.partyById.get(e.party_id)?.name : '' },
     { title: 'Litres', dataIndex: 'litres', align: 'right', render: (v) => (v ? formatQty(v) : '') },
     { title: 'Rate / L', dataIndex: 'rate_per_litre', align: 'right', render: (v) => (v ? <Money value={v} /> : '') },
-    { title: 'Paid via', render: (_, e) => (e.paid_via === 'party_credit' ? `Udhaar: ${lookups.partyById.get(e.party_id ?? 0)?.name ?? ''}` : lookups.moneyAccountById.get(e.money_account_id ?? 0)?.name) },
+    { title: 'Paid via', render: (_, e) => e.fuel_batch_id ? e.notes : (e.paid_via === 'party_credit' ? `Udhaar: ${lookups.partyById.get(e.party_id ?? 0)?.name ?? ''}` : lookups.moneyAccountById.get(e.money_account_id ?? 0)?.name) },
     { title: 'Amount', dataIndex: 'amount', align: 'right', render: (v) => <Money value={v} bold /> },
   ]
   return (
     <DocPage<Expense, Preset>
       title="Expenses & diesel"
       subtitle="Fuel for each vehicle (litres x rate, cash or pump udhaar), nightly khana, repair, tyre, toll and other expenses"
+      beforeList={<FuelStock />}
+      editable={(e) => !e.gallons}
       endpoint="/expenses"
       columns={columns}
       createPerm="expense.create"
@@ -156,7 +162,7 @@ export default function ExpensesPage() {
       docLabel={(d) => `expense ${d.voucher_no}`}
       Form={ExpenseFormView}
       autoOpen={autoOpen}
-      newButtons={[{ label: 'Fuel entry', preset: { category: 'diesel' } }, { label: 'Khana (food)', preset: { category: 'food' } }, { label: 'Other expense', preset: { category: 'repair' } }]}
+      newButtons={[{ label: 'Direct fuel fill', preset: { category: 'diesel' } }, { label: 'Khana (food)', preset: { category: 'food' } }, { label: 'Other expense', preset: { category: 'repair' } }]}
       filters={[{ param: 'vehicle_id', placeholder: 'All vehicles', options: optionsOf(lookups.allVehicles) }]}
     />
   )

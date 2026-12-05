@@ -99,3 +99,75 @@ def test_orders_cannot_be_billed(world):
         headers=world.h,
     )  # fmt: skip
     assert r.status_code == 409 and r.json()["code"] == "NOT_DELIVERED"
+
+
+def test_local_pickup_posts_material_only_once_collected(world):
+    from tests.test_challan_loads import cement
+
+    bags = cement(world)
+    body = dict(
+        date=str(TODAY),
+        customer_id=world.customer["id"],
+        material_id=bags["id"],
+        qty="5",
+        local_pickup=True,
+        delivered=False,
+        discount_per_unit="100",
+        payment={"money_account_id": world.cash["id"], "amount": "2000"},
+    )
+    d = world.post("/deliveries", body)
+    assert d["local_pickup"] and d["trips"] == 0 and d["journal_id"] is None
+    assert khata(world) == -2000
+    assert Decimal(stock_of(world, bags["id"])["qty_on_hand"]) == 100
+    assert world.get("/reports/dashboard")["pending_orders"] == 1
+    url = f"/deliveries/{d['id']}"
+    world.post(f"{url}/deliver", {}, expect=200)
+    world.post(f"{url}/deliver", {}, expect=409)
+    saved = world.get(url)
+    assert saved["local_pickup"] and saved["delivered"] and saved["trips"] == 0
+    assert saved["driver_id"] is saved["vehicle_id"] is None
+    assert Decimal(saved["trip_pay"]) == Decimal(saved["freight_amount"]) == 0
+    assert khata(world) == 5000
+    assert Decimal(stock_of(world, bags["id"])["qty_on_hand"]) == 95
+    dashboard = world.get("/reports/dashboard")
+    assert dashboard["pending_orders"] == dashboard["trips_today"] == 0
+    assert dashboard["trips_by_material"] == []
+    assert Decimal(dashboard["net_sales_today"]) == 7000
+    invoice = world.post(
+        "/invoices",
+        dict(
+            date=str(TODAY),
+            period_from=str(TODAY),
+            period_to=str(TODAY),
+            customer_id=world.customer["id"],
+            delivery_ids=[d["id"]],
+        ),
+    )
+    assert Decimal(invoice["total"]) == 7000 and khata(world) == 5000
+    assert_books_balance(world)
+
+
+def test_local_pickup_rejects_transport_and_can_be_voided(world):
+    purchase(world)
+    body = dict(
+        date=str(TODAY),
+        customer_id=world.customer["id"],
+        material_id=world.rait["id"],
+        qty="2",
+        local_pickup=True,
+        delivered=True,
+    )
+    for field, value in (
+        ("vehicle_id", world.tractor["id"]),
+        ("driver_id", world.driver["id"]),
+        ("trip_pay", "100"),
+        ("freight_amount", "500"),
+        ("load_unit", "bucket"),
+    ):
+        world.post("/deliveries", {**body, field: value}, expect=400)
+    d = world.post("/deliveries", body)
+    assert d["trips"] == 0 and khata(world) == 6000
+    world.post(f"/deliveries/{d['id']}/void", {"reason": "cancelled"}, expect=200)
+    assert khata(world) == 0
+    assert Decimal(stock_of(world, world.rait["id"])["qty_on_hand"]) == 10
+    assert_books_balance(world)

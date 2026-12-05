@@ -106,3 +106,7 @@ def invoice_discount(chart: Chart, customer_account: int, discount: Decimal) -> 
 
 def invoice_tax(chart: Chart, customer_account: int, tax: Decimal) -> list[Line]:
     return [dr(customer_account, tax), cr(chart.id(Code.OUTPUT_TAX), tax)]
+
+
+def fuel_purchase(chart: Chart, paid_from: int, amount: Decimal) -> list[Line]:
+    return [dr(chart.id(Code.FUEL_STOCK), amount), cr(paid_from, amount)]

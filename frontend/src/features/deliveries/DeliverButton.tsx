@@ -11,19 +11,22 @@ export function DeliverButton({ delivery }: { delivery: Delivery }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
 
+  const pickup = delivery.local_pickup
+  const state = pickup ? 'collected' : 'delivered'
+
   async function deliver(allowNegative: boolean) {
     setBusy(true)
     try {
       await api.post(`/deliveries/${delivery.id}/deliver`, { allow_negative_stock: allowNegative })
-      message.success(`Challan ${delivery.challan_no} delivered and added to the khata`)
+      message.success(`Challan ${delivery.challan_no} ${state} and added to the khata`)
       void qc.invalidateQueries()
     } catch (err) {
       const e = apiError(err)
       if (e.code === 'INSUFFICIENT_STOCK' && !allowNegative) {
         modal.confirm({
           title: 'Not enough stock in the yard',
-          content: `${e.message}. Mark it delivered anyway? Stock will go negative until the next purchase is entered.`,
-          okText: 'Deliver anyway',
+          content: `${e.message}. Mark it ${state} anyway? Stock will go negative until the next purchase is entered.`,
+          okText: pickup ? 'Confirm pickup anyway' : 'Deliver anyway',
           onOk: () => deliver(true),
         })
       } else {
@@ -43,14 +46,16 @@ export function DeliverButton({ delivery }: { delivery: Delivery }) {
       loading={busy}
       onClick={() =>
         modal.confirm({
-          title: `Mark challan ${delivery.challan_no} delivered?`,
-          content: 'It will be added to the customer\'s khata and the driver\'s trip pay. This cannot be changed back.',
-          okText: 'Yes, delivered',
+          title: `Mark challan ${delivery.challan_no} ${state}?`,
+          content: pickup
+            ? 'Confirm the customer took the material. This reduces yard stock and posts the sale to their khata. Collection is final.'
+            : 'It will be added to the customer\'s khata and the driver\'s trip pay. This cannot be changed back.',
+          okText: `Yes, ${state}`,
           onOk: () => deliver(false),
         })
       }
     >
-      Mark delivered
+      Mark {state}
     </Button>
   )
 }

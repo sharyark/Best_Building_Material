@@ -25,6 +25,29 @@ def fuel_rate(db: DB, party_id: int | None = None):
     return service.last_fuel_rate(db, party_id)
 
 
+@router.get("/fuel-stock", dependencies=[READ])
+def fuel_stock(db: DB):
+    return service.fuel_stock(db)
+
+
+@router.post(
+    "/fuel-stock", response_model=s.ExpenseOut, status_code=201, dependencies=[Depends(require_perm("expense.create"))]
+)
+def receive_fuel(data: s.FuelPurchase, db: DB):
+    expense = service.move_fuel(db, data)
+    db.commit()
+    return expense
+
+
+@router.post(
+    "/fuel-issue", response_model=s.ExpenseOut, status_code=201, dependencies=[Depends(require_perm("expense.create"))]
+)
+def issue_fuel(data: s.FuelIssue, db: DB):
+    expense = service.move_fuel(db, data)
+    db.commit()
+    return expense
+
+
 @router.get("/{expense_id}", response_model=s.ExpenseOut, dependencies=[READ])
 def get_expense(expense_id: int, db: DB):
     return get_or_404(db, Expense, expense_id, "Expense")

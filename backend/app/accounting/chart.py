@@ -8,6 +8,7 @@ from app.accounting.models import Account
 
 class Code:
     CASH_BANK = "1000"
+    FUEL_STOCK = "1110"
     INVENTORY = "1100"
     RECEIVABLES = "1200"
     PAYABLES = "2000"
@@ -35,6 +36,7 @@ class Code:
 
 SYSTEM_ACCOUNTS: list[tuple[str, str, str]] = [
     (Code.CASH_BANK, "Cash & Bank", "asset"),
+    (Code.FUEL_STOCK, "Diesel stock", "asset"),
     (Code.INVENTORY, "Inventory - Material", "asset"),
     (Code.RECEIVABLES, "Customers (Receivable)", "asset"),
     (Code.PAYABLES, "Suppliers (Payable)", "liability"),

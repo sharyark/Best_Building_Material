@@ -57,6 +57,11 @@ class Delivery(Base, TimestampMixin, TxnMixin):
     delivered_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     delivered_by: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("users.id"), nullable=True)
 
+    @property
+    def local_pickup(self) -> bool:
+        # Transported challans always have at least one trip, even without a named vehicle.
+        return self.trips == 0
+
     __table_args__ = (
         Index("ix_deliveries_customer_date", "customer_id", "date"),
         Index("ix_deliveries_vehicle_date", "vehicle_id", "date"),

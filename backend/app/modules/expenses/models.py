@@ -17,6 +17,10 @@ class Expense(Base, TimestampMixin, TxnMixin):
     category: Mapped[str] = mapped_column(String(10))
     vehicle_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("vehicles.id"), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Money)
+    gallons: Mapped[Decimal | None] = mapped_column(Qty, nullable=True)
+    fuel_batch_id: Mapped[int | None] = mapped_column(
+        BigIntFK, ForeignKey("expenses.id", name="fk_fuel_batch"), index=True
+    )
     litres: Mapped[Decimal | None] = mapped_column(Qty, nullable=True)
     # Fuel: the pump's price per litre; amount is then litres x rate.
     rate_per_litre: Mapped[Decimal | None] = mapped_column(Money, nullable=True)

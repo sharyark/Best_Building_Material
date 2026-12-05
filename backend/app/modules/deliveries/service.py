@@ -14,7 +14,7 @@ from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.core.money import money
 from app.core.money import qty as q3
 from app.core.pagination import ListParams, apply_sort, paginate
-from app.modules.common import ensure_active, find_by_client_ref, get_or_404, mark_edited, mark_void
+from app.modules.common import ensure_active, find_by_client_ref, mark_edited, mark_void
 from app.modules.deliveries.models import Delivery
 from app.modules.deliveries.schemas import DeliveryIn
 from app.modules.masters import service as masters
@@ -31,6 +31,15 @@ LOAD_UNITS = {"trolley", "dumper", "bucket"}
 
 
 def _validate(db: Session, data: DeliveryIn, saved: Delivery | None = None) -> tuple[Party, Material, Material | None]:
+    if data.local_pickup and (
+        data.vehicle_id is not None
+        or data.driver_id is not None
+        or data.trip_pay
+        or data.freight_amount
+        or data.load_unit
+        or data.load_size != "full"
+    ):
+        raise DomainError("Local pickup requires material quantities without transport.", code="PICKUP_WITH_TRANSPORT")
     customer = db.get(Party, data.customer_id)
     if customer is None or customer.type == "supplier":
         raise NotFound("Customer not found")
@@ -66,6 +75,8 @@ def _validate(db: Session, data: DeliveryIn, saved: Delivery | None = None) -> t
 
 def trips_of(data: DeliveryIn, material: Material) -> int:
     """2 trolleys / dumpers / buckets of sand = 2 trips (a half load is still one); bags or pieces = 1 trip."""
+    if data.local_pickup:
+        return 0
     if (data.load_unit or material.unit) in TRIP_LOADS:
         return max(1, math.ceil(data.qty))
     return 1
@@ -129,7 +140,8 @@ def _post(db: Session, d: Delivery, allow_negative: bool) -> None:
         db, date=d.date, material_id=d.material_id, qty=d.stock_qty, source_type="delivery", source_id=d.id,
         allow_negative=allow_negative,
     )  # fmt: skip
-    narration = f"Challan {d.challan_no}: {d.qty} {d.unit} {material.name}"
+    title = "Local pickup" if d.local_pickup else "Challan"
+    narration = f"{title} {d.challan_no}: {d.qty} {d.unit} {material.name}"
     if d.extra_material_id and d.extra_qty:
         extra = db.get(Material, d.extra_material_id)
         _, _, d.extra_cost_amount = stock.issue(
@@ -199,8 +211,16 @@ def create(db: Session, data: DeliveryIn) -> tuple[Delivery, bool]:
     return d, True
 
 
+def _lock_challan(db: Session, delivery_id: int) -> Delivery:
+    # Serialize collection, correction and cancellation before checking the order's state.
+    d = db.get(Delivery, delivery_id, with_for_update=True)
+    if d is None:
+        raise NotFound("Challan not found")
+    return d
+
+
 def update(db: Session, delivery_id: int, data: DeliveryIn, *, can_edit_delivered: bool) -> Delivery:
-    d = get_or_404(db, Delivery, delivery_id, "Challan")
+    d = _lock_challan(db, delivery_id)
     ensure_active(d)
     if d.delivered and not can_edit_delivered:
         raise Forbidden(
@@ -212,6 +232,8 @@ def update(db: Session, delivery_id: int, data: DeliveryIn, *, can_edit_delivere
     # Before any other check, so a missing reason is the first thing the munshi is told.
     mark_edited(db, d, data.edit_reason)
     _ensure_not_invoiced(d)
+    if d.local_pickup and "local_pickup" not in data.model_fields_set:
+        data = data.model_copy(update={"local_pickup": True})
     customer, material, extra = _validate(db, data, d)
     ensure_period_open(db, d.date, data.date)
     _undo(db, d)
@@ -225,7 +247,7 @@ def update(db: Session, delivery_id: int, data: DeliveryIn, *, can_edit_delivere
 
 def deliver(db: Session, delivery_id: int, allow_negative: bool) -> Delivery:
     """Mark an order delivered: from now on it is in the khata, trip pay and stock, and cannot go back."""
-    d = get_or_404(db, Delivery, delivery_id, "Challan")
+    d = _lock_challan(db, delivery_id)
     ensure_active(d)
     if d.delivered:
         raise Conflict(f"Challan {d.challan_no} is already delivered.", code="ALREADY_DELIVERED")
@@ -236,7 +258,7 @@ def deliver(db: Session, delivery_id: int, allow_negative: bool) -> Delivery:
 
 
 def void(db: Session, delivery_id: int, reason: str, user_id: int | None) -> Delivery:
-    d = get_or_404(db, Delivery, delivery_id, "Challan")
+    d = _lock_challan(db, delivery_id)
     ensure_active(d)
     _ensure_not_invoiced(d)
     ensure_period_open(db, d.date)

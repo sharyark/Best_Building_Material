@@ -24,15 +24,17 @@ import { deliverySchema, type DeliveryForm } from '@/lib/schemas'
 
 const LAST_KEY = 'hisaab.challan.last'
 
-const VEHICLE_TYPES: { value: VehicleType; label: string; load: string; loadUnit: LoadUnit | null }[] = [
+type ChallanMode = VehicleType | 'local'
+const CHALLAN_MODES: { value: ChallanMode; label: string; load: string; loadUnit: LoadUnit | null }[] = [
   { value: 'tractor_trolley', label: 'Tractor', load: 'trolley', loadUnit: null },
   { value: 'dumper', label: 'Dumper', load: 'dumper', loadUnit: 'dumper' },
   { value: 'loader', label: 'Loader', load: 'bucket', loadUnit: 'bucket' },
+  { value: 'local', label: 'Local pickup', load: '', loadUnit: null },
 ]
 
 interface Last {
   date?: string
-  vehicle_type?: VehicleType
+  vehicle_type?: ChallanMode
   vehicle_id?: number | null
   driver_id?: number | null
 }
@@ -123,17 +125,20 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   const canAdd = usePermission('masters.write')
   const [quick, setQuick] = useState<{ kind: 'customer' | 'site'; name: string } | null>(null)
 
-  const [vehicleType, setVehicleType] = useState<VehicleType>(() => {
+  const [vehicleType, setVehicleType] = useState<ChallanMode>(() => {
+    if (delivery?.local_pickup) return 'local'
     if (delivery?.load_unit === 'dumper') return 'dumper'
     if (delivery?.load_unit === 'bucket') return 'loader'
     if (delivery) return lookups.vehicleById.get(delivery.vehicle_id ?? -1)?.type ?? 'tractor_trolley'
     return readLast().vehicle_type ?? 'tractor_trolley'
   })
-  const typeInfo = VEHICLE_TYPES.find((t) => t.value === vehicleType)!
+  const localPickup = vehicleType === 'local'
+  const modeChanged = useRef(false)
+  const typeInfo = CHALLAN_MODES.find((t) => t.value === vehicleType)!
   // Editing bags/pieces: lookups may load after mount, so pick the type from the challan's vehicle then.
   // (Loose material without a load_unit was sold by the trolley, so it stays on Tractor.)
   useEffect(() => {
-    if (!delivery || delivery.load_unit) return
+    if (modeChanged.current || !delivery || delivery.local_pickup || delivery.load_unit) return
     const t = lookups.vehicleById.get(delivery.vehicle_id ?? -1)?.type
     if (t && !isLoose(lookups.materialById.get(delivery.material_id))) setVehicleType(t)
   }, [delivery, lookups.vehicleById, lookups.materialById])
@@ -181,7 +186,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   }, [pay, moneyAccountId, cashAccount, setValue])
 
   const material = (materialId ? lookups.materialById.get(materialId) : undefined)
-  const loose = isLoose(material)
+  const loose = !localPickup && isLoose(material)
   // Bags or pieces on a dumper are still counted in their own unit.
   const loadUnit = loose ? typeInfo.loadUnit : null
   const unitLabel = loose ? typeInfo.load : material?.unit
@@ -221,7 +226,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     const one = lookups.materials.find((m) => /cement/i.test(m.name)) ?? lookups.materials.find((m) => m.unit === 'bag')
     return one ? [one] : []
   }, [lookups.materials])
-  const independentSecond = vehicleType === 'loader' || (vehicleType === 'tractor_trolley' && !loose)
+  const independentSecond = localPickup || vehicleType === 'loader' || (vehicleType === 'tractor_trolley' && !loose)
   const secondOptions = (independentSecond ? lookups.materials : cementTypes).filter((m) => m.id !== materialId)
   const second = secondOptions.find((m) => m.id === secondMaterialId)
     ?? (!independentSecond && !secondMaterialId ? secondOptions[0] : undefined)
@@ -255,9 +260,9 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   const stock = useGet<StockItem[]>('/stock', undefined, { staleTime: 5_000 })
   const available = stock.data?.find((s) => s.material_id === materialId)
   // When editing, this challan's own quantity is already out of the yard.
-  const availableQty = toNumber(available?.qty_on_hand) + (delivery && delivery.material_id === materialId ? toNumber(delivery.stock_qty ?? delivery.qty) : 0)
+  const availableQty = toNumber(available?.qty_on_hand) + (delivery?.delivered && delivery.material_id === materialId ? toNumber(delivery.stock_qty ?? delivery.qty) : 0)
   const shortBy = material && needed > availableQty ? needed - availableQty : 0
-  const extraStock = toNumber(stock.data?.find((s) => s.material_id === extraMaterial?.id)?.qty_on_hand) + (extraMaterial && delivery?.extra_material_id === extraMaterial.id ? toNumber(delivery?.extra_qty) : 0)
+  const extraStock = toNumber(stock.data?.find((s) => s.material_id === extraMaterial?.id)?.qty_on_hand) + (extraMaterial && delivery?.delivered && delivery.extra_material_id === extraMaterial.id ? toNumber(delivery?.extra_qty) : 0)
   const missingLoadSize = Boolean(material && loadUnit && !factor)
 
   // Auto-fill the rate from the customer's rate card (else the material default) until the user types one.
@@ -306,13 +311,20 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   const setTripPay = useCallback((v: string) => setValue('trip_pay', v), [setValue])
   // Same rule as the server: each trolley/dumper/bucket load of loose material is a trip; bags or pieces are one.
   // Until the material list loads, an edit uses the saved count so its saved trip pay is not recalculated.
-  const trips = !material && delivery ? delivery.trips : loose ? Math.max(1, Math.ceil(toNumber(qty))) : 1
+  const trips = localPickup ? 0 : !material && delivery ? delivery.trips : loose ? Math.max(1, Math.ceil(toNumber(qty))) : 1
   const tripPay = useTripPay({ driverId, trips, setTripPay, editing })
 
-  function changeVehicleType(t: VehicleType) {
+  function changeVehicleType(t: ChallanMode) {
+    modeChanged.current = true
+    if (t === 'local') {
+      setValue('freight_amount', '0')
+      setValue('trip_pay', '')
+      setValue('load_size', 'full')
+    }
+    if (!alreadyDelivered && (t === 'local' || localPickup)) setValue('delivered', false)
     setVehicleType(t)
     const current = lookups.vehicleById.get(getValues('vehicle_id') ?? -1)
-    if (current && current.type !== t) {
+    if (t === 'local' || (current && current.type !== t)) {
       setValue('vehicle_id', null)
       setValue('driver_id', null)
       driver.release()
@@ -349,6 +361,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
       const half = !with_second && other_half_id && canSplitHalf ? other_half_id : null
       const body = {
         ...rest,
+        local_pickup: localPickup,
         discount_per_unit: values.discount_per_unit || '0',
         extra_discount_per_unit: with_second || half ? values.extra_discount_per_unit || '0' : '0',
         site_id: values.site_id || null,
@@ -372,7 +385,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         ? await api.put<Delivery>(`/deliveries/${delivery!.id}`, body)
         : await api.post<Delivery>('/deliveries', body)
       void qc.invalidateQueries()
-      const what = data.delivered ? `Challan ${data.challan_no} saved` : `Order ${data.challan_no} saved (goes to khata when delivered)`
+      const what = data.delivered ? `Challan ${data.challan_no} saved` : `Order ${data.challan_no} saved (goes to khata when ${localPickup ? 'collected' : 'delivered'})`
       message.success(data.receipt_id ? `${what}, ${formatCurrency(paid)} received` : what)
       if (!editing) {
         const last: Last = { date: values.date, vehicle_type: vehicleType, vehicle_id: values.vehicle_id, driver_id: values.driver_id }
@@ -417,14 +430,14 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   return (
     <Form layout="vertical" onFinish={handleSubmit((v) => submit(v, false))} autoComplete="off">
       <div className="challan-vehicle-type">
-        <Typography.Text type="secondary" id="challan-vehicle-type-label">Vehicle type</Typography.Text>
+        <Typography.Text type="secondary" id="challan-vehicle-type-label">Delivery or pickup</Typography.Text>
         <Segmented
           aria-labelledby="challan-vehicle-type-label"
           size="large"
           block
           value={vehicleType}
-          onChange={(v) => changeVehicleType(v as VehicleType)}
-          options={VEHICLE_TYPES.map((t) => ({ value: t.value, label: t.label }))}
+          onChange={(v) => changeVehicleType(v as ChallanMode)}
+          options={CHALLAN_MODES.map((t) => ({ value: t.value, label: t.label }))}
         />
       </div>
       <Row gutter={12}>
@@ -458,27 +471,31 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             {(f) => <EntitySelect id={f.id} options={optionsOf(sites)} value={f.value} onChange={f.onChange} placeholder={customerId ? 'Select site' : 'Pick customer first'} disabled={!customerId} addLabel="New site" onAdd={canAdd && customerId ? (name) => setQuick({ kind: 'site', name }) : undefined} />}
           </Field>
         </Col>
-        <Col xs={12} sm={6} lg={5}>
-          <Field control={control} name="vehicle_id" label={typeInfo.label}>
-            {(f) => (
-              <EntitySelect id={f.id}
-                options={optionsOf(vehicles)}
-                value={f.value}
-                placeholder={`Select ${typeInfo.label.toLowerCase()}`}
-                onChange={(v) => {
-                  driver.release()
-                  f.onChange(v)
-                  if (!v) setValue('driver_id', null)
-                }}
-              />
-            )}
-          </Field>
-        </Col>
-        <Col xs={12} sm={6} lg={4}>
-          <Field control={control} name="driver_id" label="Driver" extra={driver.hint}>
-            {(f) => <EntitySelect id={f.id} {...driver.selectProps} value={f.value} onChange={(v) => { driver.onPick(); f.onChange(v) }} />}
-          </Field>
-        </Col>
+        {!localPickup && (
+          <Col xs={12} sm={6} lg={5}>
+            <Field control={control} name="vehicle_id" label={typeInfo.label}>
+              {(f) => (
+                <EntitySelect id={f.id}
+                  options={optionsOf(vehicles)}
+                  value={f.value}
+                  placeholder={`Select ${typeInfo.label.toLowerCase()}`}
+                  onChange={(v) => {
+                    driver.release()
+                    f.onChange(v)
+                    if (!v) setValue('driver_id', null)
+                  }}
+                />
+              )}
+            </Field>
+          </Col>
+        )}
+        {!localPickup && (
+          <Col xs={12} sm={6} lg={4}>
+            <Field control={control} name="driver_id" label="Driver" extra={driver.hint}>
+              {(f) => <EntitySelect id={f.id} {...driver.selectProps} value={f.value} onChange={(v) => { driver.onPick(); f.onChange(v) }} />}
+            </Field>
+          </Col>
+        )}
       </Row>
       <Row gutter={12}>
         <Col xs={24} sm={12} lg={6}>
@@ -577,10 +594,12 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         {extraMaterial && <Col xs={12} sm={6} lg={5}>
           <Field control={control} name="extra_discount_per_unit" label={`${extraMaterial.name} discount per unit (Rs)`}>{(f) => <MoneyInput {...f} />}</Field>
         </Col>}
-        <Col xs={12} sm={6} lg={5}>
-          <Field control={control} name="freight_amount" label="Freight (bhara)">{(f) => <MoneyInput {...f} />}</Field>
-        </Col>
-        {driverId && (
+        {!localPickup && (
+          <Col xs={12} sm={6} lg={5}>
+            <Field control={control} name="freight_amount" label="Freight (bhara)">{(f) => <MoneyInput {...f} />}</Field>
+          </Col>
+        )}
+        {!localPickup && driverId && (
           <Col xs={12} sm={6} lg={4}>
             <Field control={control} name="trip_pay" label="Trip pay (driver)" extra={tripPay.rateNote}>
               {(f) => <MoneyInput {...f} onChange={(v) => { tripPay.onType(); f.onChange(v) }} />}
@@ -709,7 +728,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           {customerId && khata && total > 0 && (
             <Col xs={24} lg={pay === 'credit' ? 16 : pay === 'part' ? 6 : 11}>
               <Typography.Text type="secondary" className="challan-extra-hint">
-                {!delivered && !paidNow ? 'Order: the khata changes when it is marked delivered' : after > 0 ? <>Udhaar after this: <Money value={after} /></> : after < 0 ? <>Advance left after this: <Money value={-after} /></> : 'Khata will be clear'}
+                {!delivered && !paidNow ? (localPickup ? 'Order awaiting pickup. The sale posts when collected.' : 'Order: the khata changes when it is marked delivered') : after > 0 ? <>Udhaar after this: <Money value={after} /></> : after < 0 ? <>Advance left after this: <Money value={-after} /></> : 'Khata will be clear'}
               </Typography.Text>
             </Col>
           )}
@@ -753,16 +772,16 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         </Col>
         <Col xs={24} lg={12}>
           <Space align="center" style={{ width: '100%', justifyContent: 'flex-end', marginBottom: 12 }} wrap>
-            <Field control={control} name="delivered" label="Delivery">
+            <Field control={control} name="delivered" label={localPickup ? 'Pickup' : 'Delivery'}>
               {(f) => (
                 <Checkbox
                   id={f.id}
                   checked={f.value}
                   disabled={alreadyDelivered}
                   onChange={(e) => f.onChange(e.target.checked)}
-                  title={alreadyDelivered ? 'Delivered challans stay delivered' : 'Tick once the material reached the customer'}
+                  title={localPickup ? 'Tick once the customer takes the material' : alreadyDelivered ? 'Delivered challans stay delivered' : 'Tick once the material reached the customer'}
                 >
-                  Delivered
+                  {localPickup ? 'Customer collected' : 'Delivered'}
                 </Checkbox>
               )}
             </Field>
