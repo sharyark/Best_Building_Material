@@ -8,7 +8,7 @@ import { useGet } from '@/api/hooks'
 import { DateRangeField, type DateRange } from '@/components/DateField'
 import { PageHeader } from '@/components/PageHeader'
 import { API_DATE, today } from '@/lib/date'
-import { STICKY_HEADER } from '@/components/tableDefaults'
+import { headingWidths, STICKY_HEADER } from '@/components/tableDefaults'
 
 const ENTITIES = ['deliveries', 'purchases', 'payments', 'expenses', 'rentals', 'invoices', 'wage_settlements', 'attendance', 'stock_counts', 'parties', 'staff', 'materials', 'vehicles', 'money_accounts', 'rate_cards', 'users', 'period_locks']
 const COLORS: Record<string, string> = { create: 'green', update: 'blue', void: 'red', delete: 'volcano' }
@@ -21,7 +21,7 @@ function Diff({ log }: { log: AuditLog }) {
         <Descriptions.Item key={k} label={k}>
           {log.action === 'create' ? <code>{JSON.stringify(log.after?.[k])}</code> : (
             <>
-              <code style={{ color: '#cf1322' }}>{JSON.stringify(log.before?.[k])}</code> → <code style={{ color: '#389e0d' }}>{JSON.stringify(log.after?.[k])}</code>
+              <code style={{ color: 'var(--bad)' }}>{JSON.stringify(log.before?.[k])}</code> → <code style={{ color: 'var(--ok)' }}>{JSON.stringify(log.after?.[k])}</code>
             </>
           )}
         </Descriptions.Item>
@@ -57,7 +57,7 @@ export default function AuditPage() {
         <Input allowClear placeholder="Record ID" style={{ width: 110 }} value={entityId} onChange={(e) => { setEntityId(e.target.value.replace(/\D/g, '')); setPage(1) }} />
         <Select allowClear placeholder="Any action" style={{ width: 130 }} value={action} onChange={(v) => { setAction(v); setPage(1) }} options={['create', 'update', 'void', 'delete'].map((a) => ({ value: a, label: a }))} />
       </Space>
-      <Table<AuditLog> sticky={STICKY_HEADER} size="small" rowKey="id" loading={isLoading} columns={columns} dataSource={data?.items ?? []} scroll={{ x: 'max-content' }}
+      <Table<AuditLog> sticky={STICKY_HEADER} size="small" rowKey="id" loading={isLoading} columns={headingWidths(columns)} dataSource={data?.items ?? []} scroll={{ x: 'max-content' }}
         expandable={{ expandedRowRender: (l) => <Diff log={l} /> }}
         pagination={{ current: page, pageSize: 30, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false }} />
     </>

@@ -16,7 +16,7 @@ import { VoidButton } from '@/components/VoidButton'
 import { usePermission } from '@/hooks/usePermission'
 import { API_DATE, formatDate, today } from '@/lib/date'
 import { formatCurrency, formatQty } from '@/lib/format'
-import { STICKY_HEADER } from '@/components/tableDefaults'
+import { headingWidths, STICKY_HEADER } from '@/components/tableDefaults'
 
 /** Why pay is cut; the text goes to the worker's khata as "katoti 1,000: Chutti: 2 din". */
 const REASONS = [
@@ -136,7 +136,7 @@ export default function Settlements() {
               <Descriptions.Item label="Advances in period"><Money value={preview.advances_in_period} /></Descriptions.Item>
               <Descriptions.Item label="Baqaya"><Money value={preview.current_balance} drcr kind="staff" /></Descriptions.Item>
             </Descriptions>
-            {!preview.accrues_on_settlement && <p style={{ margin: '8px 0 0', color: '#8c8c8c' }}>Daily-wage workers already earned these wages day by day when attendance was saved. Settling records the period and any deduction.</p>}
+            {!preview.accrues_on_settlement && <p style={{ margin: '8px 0 0', color: 'var(--mute)' }}>Daily-wage workers already earned these wages day by day when attendance was saved. Settling records the period and any deduction.</p>}
             {canSettle && (
               <>
               <Space wrap align="end" style={{ marginTop: 12 }}>
@@ -147,7 +147,7 @@ export default function Settlements() {
                 <label htmlFor="cut-amount">Katoti (deduction)<div style={{ width: 170 }}><MoneyInput id="cut-amount" value={deductions} onChange={setDeductions} /></div></label>
                 <label htmlFor="cut-reason">Katoti ki wajah<div style={{ width: 200 }}><Select id="cut-reason" style={{ width: '100%' }} placeholder="Choose reason" value={reason} onChange={pickReason} options={REASONS} allowClear onClear={() => setReason(undefined)} /></div></label>
                 <label htmlFor="cut-detail">Detail<div style={{ width: 220 }}><Input id="cut-detail" value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={80} placeholder="e.g. 2 din, tyre phata" /></div></label>
-                <b>{net >= 0 ? <>Net payable: <Money value={net} bold /></> : <>Net payable: 0 · <span style={{ color: '#b45309' }}>Advance due <Money value={-net} /> (deducted next month)</span></>}</b>
+                <b>{net >= 0 ? <>Net payable: <Money value={net} bold /></> : <>Net payable: 0 · <span style={{ color: 'var(--warn)' }}>Advance due <Money value={-net} /> (deducted next month)</span></>}</b>
                 <Button type="primary" loading={save.isPending}
                   onClick={() => {
                     if (Number(deductions) > 0 && !reasonText) { message.warning('Choose why the pay is cut (Chutti, Jurmana...) so it shows in the khata.'); return }
@@ -178,7 +178,7 @@ export default function Settlements() {
           </div>
         )}
       </Card>
-      <Table<Settlement> sticky={STICKY_HEADER} size="small" rowKey="id" loading={list.isLoading} columns={columns} dataSource={list.data ?? []} scroll={{ x: 'max-content' }} pagination={{ pageSize: 15, hideOnSinglePage: true }} rowClassName={(s) => (s.status === 'void' ? 'row-void' : '')} />
+      <Table<Settlement> sticky={STICKY_HEADER} size="small" rowKey="id" loading={list.isLoading} columns={headingWidths(columns)} dataSource={list.data ?? []} scroll={{ x: 'max-content' }} pagination={{ pageSize: 15, hideOnSinglePage: true }} rowClassName={(s) => (s.status === 'void' ? 'row-void' : '')} />
     </>
   )
 }

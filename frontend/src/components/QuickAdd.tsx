@@ -16,13 +16,13 @@ type PartyForm = z.infer<typeof partySchema>
 
 /** Add a customer or supplier without leaving the entry screen. Its ledger (khata) starts at zero. */
 export function QuickAddParty({
-  open, type, initialName, onClose, onCreated,
-}: { open: boolean; type: 'customer' | 'supplier'; initialName: string; onClose: () => void; onCreated: (p: Party) => void }) {
+  open, type, initialName, onClose, onCreated, displayName,
+}: { open: boolean; type: 'customer' | 'supplier'; displayName?: string; initialName: string; onClose: () => void; onCreated: (p: Party) => void }) {
   const { control, handleSubmit, reset } = useForm<PartyForm>({ resolver: zodResolver(partySchema), defaultValues: { name: '', phone: '', address: '' } })
   useEffect(() => {
     if (open) reset({ name: initialName, phone: '', address: '' })
   }, [open, initialName, reset])
-  const label = type === 'customer' ? 'customer' : 'supplier'
+  const label = displayName ?? type
   const save = useSave<object, Party>('post', '/masters/parties', {
     successMessage: `New ${label} added`,
     onSuccess: (p) => {

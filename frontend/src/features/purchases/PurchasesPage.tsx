@@ -1,4 +1,5 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { useSearchParams } from 'react-router-dom'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button, Col, Input, Radio, Row, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -83,14 +84,14 @@ function PurchaseFormView({ doc, onDone }: DocFormProps<Purchase, undefined>) {
       {fields.map((field, i) => (
         <Row gutter={8} key={field.id} align="top" style={{ marginTop: 8 }}>
           <Col xs={24} sm={10}>
-            <Field control={control} name={`lines.${i}.material_id`}>
+            <Field control={control} name={`lines.${i}.material_id`} label="Material" required>
               {(f) => <EntitySelect id={f.id} options={optionsOf(lookups.materials, (m) => `${m.name} (${m.unit})`)} value={f.value as number} allowClear={false} placeholder="Material"
                 onChange={(v) => { f.onChange(v); const m = lookups.materialById.get(v as number); if (m && !getValues(`lines.${i}.rate`)) setValue(`lines.${i}.rate`, String(m.default_purchase_rate)) }} />}
             </Field>
           </Col>
-          <Col xs={10} sm={6}><Field control={control} name={`lines.${i}.qty`}>{(f) => <QtyInput {...f} value={f.value as string} placeholder="Qty" />}</Field></Col>
-          <Col xs={10} sm={6}><Field control={control} name={`lines.${i}.rate`}>{(f) => <MoneyInput {...f} value={f.value as string} placeholder="Rate" />}</Field></Col>
-          <Col xs={4} sm={2}><Button danger type="text" icon={<DeleteOutlined />} aria-label="Remove line" disabled={fields.length === 1} onClick={() => remove(i)} /></Col>
+          <Col xs={10} sm={6}><Field control={control} name={`lines.${i}.qty`} label="Qty" required>{(f) => <QtyInput {...f} value={f.value as string} placeholder="Qty" />}</Field></Col>
+          <Col xs={10} sm={6}><Field control={control} name={`lines.${i}.rate`} label="Rate" required>{(f) => <MoneyInput {...f} value={f.value as string} placeholder="Rate" />}</Field></Col>
+          <Col xs={4} sm={2}><Button danger type="text" icon={<DeleteOutlined />} aria-label="Remove line" style={{ marginTop: 30 }} disabled={fields.length === 1} onClick={() => remove(i)} /></Col>
         </Row>
       ))}
       <Button type="dashed" icon={<PlusOutlined />} style={{ margin: '4px 0 16px' }} onClick={() => append({ material_id: undefined as unknown as number, qty: '', rate: '' })}>Add material</Button>
@@ -101,6 +102,8 @@ function PurchaseFormView({ doc, onDone }: DocFormProps<Purchase, undefined>) {
 }
 
 export default function PurchasesPage() {
+  const [search] = useSearchParams()
+  const shortcut = search.get('new')
   const lookups = useLookups()
   const columns: ColumnsType<Purchase> = [
     { title: 'Bill', dataIndex: 'bill_no' },
@@ -122,6 +125,7 @@ export default function PurchasesPage() {
       voidPerm="purchase.void"
       docLabel={(d) => `purchase ${d.bill_no}`}
       Form={PurchaseFormView}
+      autoOpen={shortcut === '1' ? {} : undefined}
       newButtons={[{ label: 'New purchase' }]}
       filters={[{ param: 'supplier_id', placeholder: 'All suppliers', options: optionsOf(lookups.suppliers) }]}
       modalWidth={860}

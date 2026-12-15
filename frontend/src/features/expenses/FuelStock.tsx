@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useGet, useSave } from '@/api/hooks'
 import { useLookups } from '@/api/lookups'
 import { DateField } from '@/components/DateField'
-import { optionsOf } from '@/components/EntitySelect'
+import { QuickAddParty } from '@/components/QuickAdd'
+import { EntitySelect, optionsOf } from '@/components/EntitySelect'
 import { usePermission } from '@/hooks/usePermission'
 import { formatDate, today } from '@/lib/date'
 import { formatCurrency, formatQty } from '@/lib/format'
@@ -24,6 +25,8 @@ type Mode = 'purchase' | 'issue'
 function Movement({ mode, batches, close }: { mode: Mode; batches: Batch[]; close: () => void }) {
   const purchase = mode === 'purchase'
   const lookups = useLookups()
+  const canAdd = usePermission('masters.write')
+  const [adding, setAdding] = useState<string | null>(null)
   const [form] = Form.useForm()
   const [ref] = useState(() => crypto.randomUUID())
   const save = useSave<object, unknown>('post', purchase ? '/expenses/fuel-stock' : '/expenses/fuel-issue', {
@@ -46,7 +49,7 @@ function Movement({ mode, batches, close }: { mode: Mode; batches: Batch[]; clos
   const insufficient = !purchase && (!batch || gallons > Number(batch.gallons))
 
   return (
-    <Modal open title={purchase ? 'Buy diesel from pump' : 'Issue diesel to vehicle'}
+    <Modal open maskClosable={false} title={purchase ? 'Buy diesel from pump' : 'Issue diesel to vehicle'}
       onCancel={() => { if (!save.isPending) close() }} onOk={() => form.submit()}
       okText="Save" confirmLoading={save.isPending} okButtonProps={{ disabled: insufficient }}>
       <Form form={form} layout="vertical" initialValues={{ date: today(), fuel_batch_id: batches[0]?.id }}
@@ -59,10 +62,11 @@ function Movement({ mode, batches, close }: { mode: Mode; batches: Batch[]; clos
         <Form.Item name="date" label="Date" rules={required}><DateField /></Form.Item>
         {purchase ? <>
           <Form.Item name="party_id" label="Pump" rules={required}>
-            <Select showSearch optionFilterProp="label" options={optionsOf(lookups.suppliers)} />
+            <EntitySelect options={optionsOf(lookups.suppliers)} allowClear={false} placeholder="Type pump name"
+              addLabel="New pump" onAdd={canAdd ? setAdding : undefined} />
           </Form.Item>
           <Form.Item name="money_account_id" label="Payment" rules={required}>
-            <Select options={[{ value: 0, label: 'Pump udhaar' }, ...optionsOf(lookups.moneyAccounts)]} />
+            <Select placeholder="Pump udhaar, cash or bank" options={[{ value: 0, label: 'Pump udhaar' }, ...optionsOf(lookups.moneyAccounts)]} />
           </Form.Item>
         </> : <>
           <Form.Item name="fuel_batch_id" label="Pump purchase · remaining stock" rules={required}>
@@ -86,28 +90,35 @@ function Movement({ mode, batches, close }: { mode: Mode; batches: Batch[]; clos
         {batch && !purchase && <p>Available {formatQty(batch.gallons)} gal · {formatQty(batch.litres)} L · {formatCurrency(batch.rate_per_litre)} / L</p>}
         {insufficient ? <Alert type="warning" message="Choose a purchase with enough gallons." /> :
           gallons > 0 && litres > 0 && <Alert type="info" message={
-            <>{formatQty(litres / gallons)} L per gallon · {formatQty(litres)} L · {formatCurrency(cost)}</>
+            <div aria-live="polite">
+              {formatQty(litres / gallons)} L per gallon
+              <div><strong>{purchase ? 'Purchased' : 'Issued to vehicle'} · {formatQty(litres)} L · {formatCurrency(cost)}</strong></div>
+              {!purchase && batch && <div>Remaining from this purchase · {formatQty(Number(batch.gallons) - gallons)} gal · {formatQty(Number(batch.litres) - litres)} L</div>}
+            </div>
           } />}
       </Form>
+      {adding !== null && <QuickAddParty open type="supplier" displayName="pump" initialName={adding}
+        onCreated={(p) => form.setFieldValue('party_id', p.id)} onClose={() => setAdding(null)} />}
     </Modal>
   )
 }
 
-export function FuelStock() {
+export function FuelStock({ direct }: { direct: () => void }) {
   const { data, isError } = useGet<Batch[]>('/expenses/fuel-stock')
   const allowed = usePermission('expense.create')
   const [mode, setMode] = useState<Mode>()
   const total = (key: 'gallons' | 'litres' | 'amount') => (data ?? []).reduce((sum, b) => sum + Number(b[key]), 0)
   return (
     <Card size="small" title="Diesel in stock" style={{ marginBottom: 16 }}>
-      <Space wrap>
+      <Space direction="vertical" style={{ width: '100%' }}>
         {isError ? 'Could not load diesel stock' : data ? <strong>
           {formatQty(total('gallons'))} gal · {formatQty(total('litres'))} L · {formatCurrency(total('amount'))}
         </strong> : 'Loading…'}
-        {allowed && <>
-          <Button onClick={() => setMode('purchase')}>Buy from pump</Button>
-          <Button type="primary" disabled={!data?.length} onClick={() => setMode('issue')}>Give to vehicle</Button>
-        </>}
+        {allowed && <div className="fuel-actions">
+          <Button onClick={() => setMode('purchase')}><span>Buy from pump<small>Add gallons and litres to stock</small></span></Button>
+          <Button disabled={!data?.length} onClick={() => setMode('issue')}><span>Give to vehicle<small>{data?.length === 0 ? 'No diesel in stock' : 'Issue gallons from stock'}</small></span></Button>
+          <Button onClick={direct}><span>Direct fuel fill<small>Fill at pump without using stock</small></span></Button>
+        </div>}
       </Space>
       {mode && <Movement mode={mode} batches={data ?? []} close={() => setMode(undefined)} />}
     </Card>

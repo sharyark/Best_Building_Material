@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Alert, Col, InputNumber, Row, Space, Switch, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -59,7 +60,7 @@ function InvoiceCreate({ onDone }: DocFormProps<Invoice, undefined>) {
           is_tax_invoice: tax, tax_rate: tax ? String(rate) : '0', client_ref: clientRef.current,
         })
       })}
-      extra={<Typography.Text>Subtotal <Money value={subtotal} />{discount ? <> − discount <Money value={discount} /></> : null} + tax <Money value={taxAmount} /> = <Typography.Text strong><Money value={netCents / 100 + taxAmount} /></Typography.Text></Typography.Text>}
+      extra={<Typography.Text>Subtotal <Money value={subtotal} />{discount ? <> − discount <Money value={discount} /></> : null}{tax && <> + tax <Money value={taxAmount} /></>} = <Typography.Text strong><Money value={netCents / 100 + taxAmount} /></Typography.Text></Typography.Text>}
     >
       <Row gutter={12}>
         <Col xs={24} sm={8}><Field control={control} name="date" label="Bill date" required>{(f) => <DateField id={f.id} value={f.value} onChange={f.onChange} />}</Field></Col>
@@ -67,6 +68,7 @@ function InvoiceCreate({ onDone }: DocFormProps<Invoice, undefined>) {
         <Col xs={24} sm={12}><Field control={control} name="site_id" label="Site (optional)">{(f) => <EntitySelect id={f.id} options={optionsOf(sites)} value={f.value} onChange={(v) => { f.onChange(v); setPicked(null) }} disabled={!customerId} placeholder="All sites" />}</Field></Col>
         <Col xs={24} sm={12}><div style={{ marginBottom: 12 }}><div style={{ marginBottom: 8 }}>Period</div><DateRangeField value={range} onChange={(r) => { setRange(r); setPicked(null) }} /></div></Col>
       </Row>
+      <h3 className="entry-step">Selected entries · {selected.length}. Clear a checkbox to exclude an entry.</h3>
       <Table size="small" rowKey="key" loading={isFetching} pagination={false} dataSource={rows} scroll={{ x: 'max-content', y: 280 }}
         locale={{ emptyText: customerId ? 'Nothing un-billed in this period' : 'Pick a customer to list their un-billed challans and rentals' }}
         rowSelection={{ selectedRowKeys: selected.map((r) => r.key), onChange: (keys) => setPicked(new Set(keys as string[])) }}
@@ -106,6 +108,8 @@ function Lines({ inv }: { inv: Invoice }) {
 }
 
 export default function InvoicesPage() {
+  const [search] = useSearchParams()
+  const shortcut = search.get('new')
   const lookups = useLookups()
   const columns: ColumnsType<Invoice> = [
     { title: 'Bill no.', dataIndex: 'invoice_no' },
@@ -129,6 +133,7 @@ export default function InvoicesPage() {
       voidPerm="invoice.void"
       docLabel={(d) => `invoice ${d.invoice_no}`}
       Form={InvoiceCreate}
+      autoOpen={shortcut === '1' ? {} : undefined}
       newButtons={[{ label: 'Create bill' }]}
       filters={[{ param: 'customer_id', placeholder: 'All customers', options: optionsOf(lookups.customers) }]}
       printUrl={(d) => `/invoices/${d.id}/pdf`}

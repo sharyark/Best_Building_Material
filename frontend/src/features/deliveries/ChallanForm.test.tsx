@@ -98,6 +98,15 @@ describe('ChallanForm (edit mode)', () => {
     api.defaults.adapter = original
   })
 
+  it('shows saved optional values when editing and preserves them', async () => {
+    const puts = setup([(c) => ok(c, delivery)])
+    renderForm(vi.fn(), { ...delivery, discount_per_unit: '50.00', notes: 'Gate 2' })
+    expect(await screen.findByLabelText('Discount per unit (Rs)')).toHaveValue('50.00')
+    expect(screen.getByLabelText('Notes')).toHaveValue('Gate 2')
+    await saveChanges('check')
+    await waitFor(() => expect(puts[0]).toMatchObject({ discount_per_unit: '50.00', notes: 'Gate 2' }))
+  }, 20_000)
+
   it("counts the challan's own quantity as available, then warns when edited above stock", async () => {
     setup([])
     renderForm()
@@ -271,6 +280,19 @@ describe('ChallanForm payment (new challan)', () => {
       local_pickup: true, delivered: true, material_id: 3, qty: '5',
       vehicle_id: null, driver_id: null, trip_pay: null, freight_amount: '0', load_unit: null,
     })
+  }, 20_000)
+
+  it('reveals a per-unit discount on request and resets it for the next order', async () => {
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillChallan()
+    expect(screen.queryByLabelText('Discount per unit (Rs)')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('+ Discount'))
+    await userEvent.type(screen.getByLabelText('Discount per unit (Rs)'), '50')
+    expect(screen.getByText(/^Total:/).textContent).toMatch(/5,900/)
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts[0]).toMatchObject({ discount_per_unit: '50', delivered: false }))
+    expect(await screen.findByText('+ Discount')).toBeInTheDocument()
   }, 20_000)
 
   it('opens on today even if the last challan was on an older date', async () => {

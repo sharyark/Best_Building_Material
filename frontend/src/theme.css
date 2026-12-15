@@ -1,0 +1,42 @@
+/* The portal's own colours: light grey ground, white cards, navy-blue accent, navy side menu.
+   Keep these in step with PALETTE in app/theme.ts (AntD's own colours come from there). */
+:root {
+  color-scheme: light;
+  --bg: #f5f7fa; --card: #ffffff; --ink: #17283a; --mute: #56606b; --line: #e6ebf1; --line-soft: #f0f2f5;
+  --soft: #f6f8fa; --acc: #1f4e79; --link: #1f4e79;
+  --ok: #2f7d4f; --bad: #b23a48; --warn: #b45309; --info: #1f4e79; --teal: #23858f; --purple: #6b4fb3;
+  /* Daily desk on the dashboard: pale blue band with blue-grey text. */
+  --sand: #edf4fb; --sand-line: #ccdcec; --sand-ink: #365875;
+  /* Login picture panel and side menu. */
+  --art: linear-gradient(135deg, #17406a 0%, #1f4e79 50%, #2b7a8c 100%);
+  --sider: linear-gradient(180deg, #0f2b47 0%, #0b2036 100%);
+  --shadow: 0 1px 3px rgba(16, 38, 59, .06);
+  --font-head: Archivo, Inter, system-ui, sans-serif;
+}
+
+body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+
+/* Headings in Archivo, heavy and tight. */
+h1.ant-typography, h2.ant-typography, h3.ant-typography,
+.ant-typography h1, .ant-typography h2, .ant-typography h3 { font-family: var(--font-head); font-weight: 800 !important; letter-spacing: -.02em; }
+h4.ant-typography, h5.ant-typography, .ant-typography h4, .ant-typography h5,
+.ant-card-head-title, .ant-modal-title, .ant-drawer-title { font-family: var(--font-head); font-weight: 700 !important; letter-spacing: -.01em; }
+
+/* Numbers line up and never wrap. */
+.ant-table-cell, .ant-statistic-content { font-variant-numeric: tabular-nums; }
+
+/* 16px text in fields stops phones zooming in when you tap them (only needed on small screens). */
+@media (max-width: 767px) {
+  .ant-input, .ant-input-number-input, .ant-select-selector, .ant-picker-input > input, .ant-input-affix-wrapper > input { font-size: 16px !important; }
+}
+
+/* Cards: white on grey, thin border, soft corners. */
+.ant-card { border-color: var(--line); box-shadow: var(--shadow); }
+
+/* ---- Frame: white header, navy side menu with pill items ------------------------------------- */
+.ant-layout-header.app-header { background: var(--card) !important; border-bottom: 1px solid #eee !important; color: var(--mute); }
+.app-header .ant-btn-text { color: var(--ink); font-weight: 600; }
+.ant-layout-sider.app-sider { background: var(--sider) !important; }
+.app-brand { display: flex; align-items: center; gap: 10px; padding: 18px 20px; font: 800 18px/1.1 var(--font-head); letter-spacing: -.02em; color: #fff; }
+.ant-menu-light.ant-menu-root.ant-menu-inline { border-inline-end: 0 !important; }
+.ant-menu .ant-menu-item, .ant-menu .ant-menu-submenu-title { font-weight: 500; }

@@ -12,8 +12,8 @@ function Due({ value }: { value: unknown }) {
   const n = num(value)
   if (n === 0) return <span>{formatCurrency(0)}</span>
   return n > 0
-    ? <span style={{ color: '#2f8f4e' }}>{formatCurrency(n)} <small>Cr · salary due</small></span>
-    : <span style={{ color: '#c0392b' }}>{formatCurrency(-n)} <small>Dr · advance due</small></span>
+    ? <span style={{ color: 'var(--ok)' }}>{formatCurrency(n)} <small>Cr · salary due</small></span>
+    : <span style={{ color: 'var(--bad)' }}>{formatCurrency(-n)} <small>Dr · advance due</small></span>
 }
 
 function Line({ label, value, strong }: { label: string; value: ReactNode; strong?: boolean }) {
@@ -27,7 +27,7 @@ function Line({ label, value, strong }: { label: string; value: ReactNode; stron
 
 function Panel({ title, icon, tint, children }: { title: string; icon: ReactNode; tint: string; children: ReactNode }) {
   return (
-    <Card size="small" style={{ borderRadius: 12, borderColor: '#edf0f3', height: '100%' }} title={<span><span style={{ color: tint, marginRight: 8 }}>{icon}</span>{title}</span>}>
+    <Card size="small" style={{ borderRadius: 12, borderColor: 'var(--line)', height: '100%' }} title={<span><span style={{ color: tint, marginRight: 8 }}>{icon}</span>{title}</span>}>
       {children}
     </Card>
   )
@@ -41,7 +41,7 @@ export function StaffKhataSummary({ meta }: { meta: Meta }) {
     <div style={{ margin: '4px 0 16px' }}>
       <Row gutter={[12, 12]}>
         <Col xs={24} md={hasTrips ? 12 : 24}>
-          <Panel title="Salary" icon={<WalletOutlined />} tint="#1f4e79">
+          <Panel title="Salary" icon={<WalletOutlined />} tint="var(--info)">
             {monthly && <Line label="Basic pay (month)" value={formatCurrency(num(meta.basic_pay))} />}
             {!monthly && <Line label="Wages earned" value={formatCurrency(num(meta.wages_earned))} />}
             <Line label="Advances given" value={formatCurrency(num(meta.advances_paid))} />
@@ -54,7 +54,7 @@ export function StaffKhataSummary({ meta }: { meta: Meta }) {
         </Col>
         {hasTrips && (
           <Col xs={24} md={12}>
-            <Panel title="Trip money" icon={<CarOutlined />} tint="#b7791f">
+            <Panel title="Trip money" icon={<CarOutlined />} tint="var(--warn)">
               <Line label={`Trips (${String(meta.trips)})`} value={formatCurrency(num(meta.trip_earned))} />
               <Line label="Trip money paid" value={formatCurrency(num(meta.trip_paid))} />
               <Line label="Trip money due" value={<Due value={meta.trip_balance} />} strong />

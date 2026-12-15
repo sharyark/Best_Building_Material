@@ -28,7 +28,7 @@ function BalanceTable({ kind, rows, entries, onChange }: { kind: Kind; rows: { i
       columns={[
         { title: 'Name', dataIndex: 'name' },
         { title: 'Note', dataIndex: 'note' },
-        { title: 'Type', width: 240, render: (_, r) => <Select style={{ width: 220 }} value={entries[`${kind}:${r.id}`]?.side ?? 'dr'} onChange={(side) => onChange(`${kind}:${r.id}`, { amount: entries[`${kind}:${r.id}`]?.amount ?? '', side })} options={[{ value: 'dr', label: drLabel }, { value: 'cr', label: crLabel }]} /> },
+        { title: 'Type', width: 290, render: (_, r) => <Select style={{ width: 270 }} value={entries[`${kind}:${r.id}`]?.side ?? 'dr'} onChange={(side) => onChange(`${kind}:${r.id}`, { amount: entries[`${kind}:${r.id}`]?.amount ?? '', side })} options={[{ value: 'dr', label: drLabel }, { value: 'cr', label: crLabel }]} /> },
         { title: 'Amount', width: 200, render: (_, r) => <MoneyInput value={entries[`${kind}:${r.id}`]?.amount ?? ''} onChange={(amount) => onChange(`${kind}:${r.id}`, { side: entries[`${kind}:${r.id}`]?.side ?? 'dr', amount })} /> },
       ]} />
   )

@@ -98,7 +98,7 @@ Frontend (TypeScript strict): `noUnusedLocals/Parameters`; eslint runs with `--m
 
 The owner asked for an attractive, moderate look: themed visuals, not "so much paint". Every new or changed screen must meet this bar, not just work.
 
-- Build screens from the existing look: `HeroBanner` + `HeroArt` (construction-themed SVG, class `hero-art`), `StatCard`, `PageHeader`, AntD cards with soft spacing. Reuse them before inventing new styling; keep styles in `index.css` or the component, with colours from the existing palette (owner accent `#8a1f2d`, munshi accent `#1f4e79`).
+- Build screens from the existing look: `HeroBanner` + `HeroArt` (construction-themed SVG, class `hero-art`), `StatCard`, `PageHeader`, AntD cards with soft spacing. Reuse them before inventing new styling; keep styles in `index.css`/`theme.css` or the component, with colours from the palette: CSS variables in `src/theme.css` (`var(--acc)` navy `#1f4e79`, `var(--ink)`, `var(--ok)`, `var(--bad)`...) and the matching `PALETTE` in `src/app/theme.ts` for AntD tokens; change both together. Owner sign-in accent `#8a1f2d`, munshi `#1f4e79`. Prefer the variables over hard-coded hex in components.
 - Moderate, not loud: one accent colour per screen, generous whitespace, no more than a couple of decorative elements per page, no clutter. Themed (sand, cement, trucks, yard) beats generic.
 - Never ship a bare table or form on a blank page: give it a clear header, an empty state with a hint, a loading state, and friendly success/error feedback.
 - Daily-entry screens (challan etc.) favour speed: large touch targets, keyboard-first (type, Enter, save, form resets), readable numbers via `Money`/`formatMoney`.

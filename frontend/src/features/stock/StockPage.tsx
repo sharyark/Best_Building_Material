@@ -20,7 +20,7 @@ function LiveStock() {
   const { data = [], isLoading } = useGet<StockItem[]>('/stock', undefined, { staleTime: 5_000 })
   const columns: ColumnsType<StockItem> = [
     { title: 'Material', dataIndex: 'material_name' },
-    { title: 'On hand', align: 'right', render: (_, s) => <span style={{ color: toNumber(s.qty_on_hand) < 0 ? '#cf1322' : undefined }}>{formatQty(s.qty_on_hand)} {s.unit}</span> },
+    { title: 'On hand', align: 'right', render: (_, s) => <span style={{ color: toNumber(s.qty_on_hand) < 0 ? 'var(--bad)' : undefined }}>{formatQty(s.qty_on_hand)} {s.unit}</span> },
     { title: 'Avg cost (weighted)', dataIndex: 'avg_cost', align: 'right', render: (v) => <Money value={v} /> },
     { title: 'Stock value', dataIndex: 'value', align: 'right', render: (v) => <Money value={v} bold /> },
   ]
@@ -72,19 +72,19 @@ function PhysicalCount() {
           { title: 'Material', dataIndex: 'material_name' },
           { title: 'System qty', align: 'right', render: (_, s) => `${formatQty(s.qty_on_hand)} ${s.unit}` },
           { title: 'Physical qty', render: (_, s) => <div style={{ width: 150 }}><QtyInput value={physical[s.material_id] ?? ''} onChange={(v) => setPhysical((p) => ({ ...p, [s.material_id]: v }))} addonAfter={s.unit} disabled={!canCount} /></div> },
-          { title: 'Difference', align: 'right', render: (_, s) => { const raw = physical[s.material_id]; if (!raw) return ''; const d = toNumber(raw) - toNumber(s.qty_on_hand); return <span style={{ color: d < 0 ? '#cf1322' : d > 0 ? '#389e0d' : undefined }}>{d > 0 ? '+' : ''}{formatQty(d)}</span> } },
+          { title: 'Difference', align: 'right', render: (_, s) => { const raw = physical[s.material_id]; if (!raw) return ''; const d = toNumber(raw) - toNumber(s.qty_on_hand); return <span style={{ color: d < 0 ? 'var(--bad)' : d > 0 ? 'var(--ok)' : undefined }}>{d > 0 ? '+' : ''}{formatQty(d)}</span> } },
           { title: '', render: (_, s) => canCount && <Button size="small" type="primary" loading={busy === s.material_id} disabled={!physical[s.material_id]} onClick={() => post(s)}>Post count</Button> },
         ]}
       />
       <Typography.Title level={5} style={{ marginTop: 20 }}>Count history</Typography.Title>
       <Table<StockCount>
-        size="small" rowKey="id" loading={history.isLoading} dataSource={history.data ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+        size="small" rowKey="id" loading={history.isLoading} dataSource={history.data ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Date', dataIndex: 'date', render: formatDate },
           { title: 'Material', dataIndex: 'material_id', render: (id: number) => lookups.materialById.get(id)?.name },
           { title: 'System', dataIndex: 'system_qty', align: 'right', render: formatQty },
           { title: 'Physical', dataIndex: 'physical_qty', align: 'right', render: formatQty },
-          { title: 'Difference', dataIndex: 'diff', align: 'right', render: (v) => <span style={{ color: toNumber(v) < 0 ? '#cf1322' : undefined }}>{formatQty(v)}</span> },
+          { title: 'Difference', dataIndex: 'diff', align: 'right', render: (v) => <span style={{ color: toNumber(v) < 0 ? 'var(--bad)' : undefined }}>{formatQty(v)}</span> },
         ]}
       />
     </>

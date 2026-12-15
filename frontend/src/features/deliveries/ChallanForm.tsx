@@ -333,6 +333,9 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     rateTouched.current = false
   }
 
+  const [showDiscount, setShowDiscount] = useState(Boolean(toNumber(delivery?.discount_per_unit) || toNumber(delivery?.extra_discount_per_unit)))
+  const [showNote, setShowNote] = useState(Boolean(delivery?.notes))
+  const [showSecond, setShowSecond] = useState(editing)
   const [discount, extraDiscount] = useWatch({ control, name: ['discount_per_unit', 'extra_discount_per_unit'] })
   const mainAmount = round2(toNumber(qty) * loadsFactor * (toNumber(rate) - toNumber(discount)))
   const extraAmount = round2(extraLineQty * (toNumber(extraRate) - toNumber(extraDiscount)))
@@ -397,6 +400,9 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         setUdhaarOk(false)
         driver.release()
         reset(blank(last))
+        setShowDiscount(false)
+        setShowNote(false)
+        setShowSecond(false)
         tripPay.refill()
         setTimeout(() => customerRef.current?.focus(), 50)
       }
@@ -430,21 +436,21 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   return (
     <Form layout="vertical" onFinish={handleSubmit((v) => submit(v, false))} autoComplete="off">
       <div className="challan-vehicle-type">
-        <Typography.Text type="secondary" id="challan-vehicle-type-label">Delivery or pickup</Typography.Text>
+        <h3 className="entry-step" id="challan-vehicle-type-label">1 · Delivery or pickup</h3>
         <Segmented
           aria-labelledby="challan-vehicle-type-label"
           size="large"
           block
           value={vehicleType}
           onChange={(v) => changeVehicleType(v as ChallanMode)}
-          options={CHALLAN_MODES.map((t) => ({ value: t.value, label: t.label }))}
+          options={CHALLAN_MODES.map((t) => ({ value: t.value, label: t.value === 'local' ? <span className="pickup-choice"><span>Local pickup</span><small>Customer collects</small></span> : t.label }))}
         />
       </div>
       <Row gutter={12}>
-        <Col xs={24} sm={12} lg={4}>
+        <Col xs={24} sm={12} xl={4}>
           <Field control={control} name="date" label="Date" required>{(f) => <DateField id={f.id} value={f.value} onChange={f.onChange} />}</Field>
         </Col>
-        <Col xs={24} sm={12} lg={6}>
+        <Col xs={24} sm={12} xl={6}>
           <Field control={control} name="customer_id" label="Customer" required extra={khata ? <BalanceTag b={khata} /> : undefined}>
             {(f) => (
               <EntitySelect id={f.id}
@@ -466,13 +472,13 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             )}
           </Field>
         </Col>
-        <Col xs={24} sm={12} lg={5}>
+        <Col xs={24} sm={12} xl={5}>
           <Field control={control} name="site_id" label="Site">
             {(f) => <EntitySelect id={f.id} options={optionsOf(sites)} value={f.value} onChange={f.onChange} placeholder={customerId ? 'Select site' : 'Pick customer first'} disabled={!customerId} addLabel="New site" onAdd={canAdd && customerId ? (name) => setQuick({ kind: 'site', name }) : undefined} />}
           </Field>
         </Col>
         {!localPickup && (
-          <Col xs={12} sm={6} lg={5}>
+          <Col xs={12} sm={6} xl={5}>
             <Field control={control} name="vehicle_id" label={typeInfo.label}>
               {(f) => (
                 <EntitySelect id={f.id}
@@ -490,15 +496,16 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           </Col>
         )}
         {!localPickup && (
-          <Col xs={12} sm={6} lg={4}>
+          <Col xs={12} sm={6} xl={4}>
             <Field control={control} name="driver_id" label="Driver" extra={driver.hint}>
               {(f) => <EntitySelect id={f.id} {...driver.selectProps} value={f.value} onChange={(v) => { driver.onPick(); f.onChange(v) }} />}
             </Field>
           </Col>
         )}
       </Row>
+      <h3 className="entry-step">2 · Material, quantity and rate</h3>
       <Row gutter={12}>
-        <Col xs={24} sm={12} lg={6}>
+        <Col xs={24} sm={12} xl={5} xxl={6}>
           <Field control={control} name="material_pick" label="Material" required>
             {(f) => (
               <EntitySelect id={f.id}
@@ -520,7 +527,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           </Field>
         </Col>
         {pickedGroup && (
-          <Col xs={24} sm={12} lg={5}>
+          <Col xs={24} sm={12} xl={5}>
             <Field control={control} name="material_id" label={`${pickedGroup.label} type`} required>
               {(f) => (
                 <EntitySelect id={f.id}
@@ -538,13 +545,13 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             </Field>
           </Col>
         )}
-        <Col xs={12} sm={6} lg={3}>
+        <Col xs={12} sm={6} xl={4} xxl={3}>
           <Field control={control} name="qty" label={loose ? `${typeInfo.load[0].toUpperCase()}${typeInfo.load.slice(1)}s` : 'Qty'} required>
             {(f) => <QtyInput {...f} addonAfter={unitLabel} inputMode="decimal" />}
           </Field>
         </Col>
         {loose && (
-          <Col xs={12} sm={6} lg={5}>
+          <Col xs={12} sm={6} xl={5}>
             <Field control={control} name="load_size" label="Load">
               {(f) =>
                 vehicleType === 'tractor_trolley' ? (
@@ -577,7 +584,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             </Field>
           </Col>
         )}
-        <Col xs={12} sm={6} lg={5}>
+        <Col xs={12} sm={6} xl={5}>
           <Field
             control={control}
             name="sale_rate"
@@ -588,26 +595,25 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             {(f) => <MoneyInput {...f} onChange={(v) => { rateTouched.current = true; f.onChange(v) }} />}
           </Field>
         </Col>
-        <Col xs={12} sm={6} lg={5}>
-          <Field control={control} name="discount_per_unit" label="Discount per unit (Rs)">{(f) => <MoneyInput {...f} />}</Field>
-        </Col>
-        {extraMaterial && <Col xs={12} sm={6} lg={5}>
-          <Field control={control} name="extra_discount_per_unit" label={`${extraMaterial.name} discount per unit (Rs)`}>{(f) => <MoneyInput {...f} />}</Field>
-        </Col>}
         {!localPickup && (
-          <Col xs={12} sm={6} lg={5}>
+          <Col xs={12} sm={6} xl={5}>
             <Field control={control} name="freight_amount" label="Freight (bhara)">{(f) => <MoneyInput {...f} />}</Field>
           </Col>
         )}
         {!localPickup && driverId && (
-          <Col xs={12} sm={6} lg={4}>
+          <Col xs={12} sm={6} xl={4}>
             <Field control={control} name="trip_pay" label="Trip pay (driver)" extra={tripPay.rateNote}>
               {(f) => <MoneyInput {...f} onChange={(v) => { tripPay.onType(); f.onChange(v) }} />}
             </Field>
           </Col>
         )}
       </Row>
-      {material && independentSecond && (
+      <div className="optional-actions">
+        {material && independentSecond && !showSecond && !withSecond && <Button onClick={() => setShowSecond(true)}>+ Second material</Button>}
+        {!showDiscount && !toNumber(discount) && !toNumber(extraDiscount) && <Button onClick={() => setShowDiscount(true)}>+ Discount</Button>}
+        {!showNote && <Button onClick={() => setShowNote(true)}>+ Note</Button>}
+      </div>
+      {material && independentSecond && (showSecond || withSecond) && (
         <Field control={control} name="second_material_id" label="Second material (optional)">
           {(f) => (
             <EntitySelect id={f.id} allowClear value={withSecond ? second?.id : undefined}
@@ -627,7 +633,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
       {withSecond && second && (
         <Row gutter={12} className="challan-extra">
           {!independentSecond && secondOptions.length > 1 && (
-            <Col xs={24} sm={12} lg={5}>
+            <Col xs={24} sm={12} xl={5}>
               <Field control={control} name="second_material_id" label="Cement type" required>
                 {(f) => (
                   <EntitySelect id={f.id}
@@ -643,17 +649,17 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
               </Field>
             </Col>
           )}
-          <Col xs={12} sm={6} lg={4}>
+          <Col xs={12} sm={6} xl={4}>
             <Field control={control} name="extra_qty" label={`${second.name} (${second.unit}s)`} required>
               {(f) => <QtyInput {...f} addonAfter={second.unit} inputMode="numeric" />}
             </Field>
           </Col>
-          <Col xs={12} sm={6} lg={5}>
+          <Col xs={12} sm={6} xl={5}>
             <Field control={control} name="extra_rate" label={`${second.name} rate (per ${second.unit})`} required>
               {(f) => <MoneyInput {...f} onChange={(v) => { extraRateTouched.current = true; f.onChange(v) }} />}
             </Field>
           </Col>
-          <Col xs={24} sm={12} lg={15}>
+          <Col xs={24} sm={12} xl={15}>
             <Typography.Text type={toNumber(extraQty) > extraStock ? 'warning' : 'secondary'} className="challan-extra-hint">
               Yard has {formatQty(extraStock)} {second.unit} of {second.name}
             </Typography.Text>
@@ -662,7 +668,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
       )}
       {canSplitHalf && (
         <Row gutter={12} className="challan-extra">
-          <Col xs={24} sm={12} lg={6}>
+          <Col xs={24} sm={12} xl={6}>
             <Field control={control} name="other_half_id" label="Other half (optional)">
               {(f) => (
                 <EntitySelect id={f.id}
@@ -679,13 +685,13 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             </Field>
           </Col>
           {otherHalf && (
-            <Col xs={12} sm={6} lg={5}>
+            <Col xs={12} sm={6} xl={5}>
               <Field control={control} name="extra_rate" label={`${otherHalf.name} rate (per full trolley)`} required>
                 {(f) => <MoneyInput {...f} onChange={(v) => { extraRateTouched.current = true; f.onChange(v) }} />}
               </Field>
             </Col>
           )}
-          <Col xs={24} sm={12} lg={otherHalf ? 13 : 18}>
+          <Col xs={24} sm={12} xl={otherHalf ? 13 : 18}>
             <Typography.Text type={otherHalf && extraLineQty > extraStock ? 'warning' : 'secondary'} className="challan-extra-hint">
               {otherHalf
                 ? `Half ${material?.name} + half ${otherHalf.name}. Yard has ${formatQty(extraStock)} ${otherHalf.unit} of ${otherHalf.name}.`
@@ -694,9 +700,21 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           </Col>
         </Row>
       )}
+      {(showDiscount || Boolean(toNumber(discount) || toNumber(extraDiscount))) && (
+        <Row gutter={12}>
+          <Col xs={24} sm={12} xl={8}>
+            <Field control={control} name="discount_per_unit" label="Discount per unit (Rs)">{(f) => <MoneyInput {...f} />}</Field>
+          </Col>
+          {extraMaterial && <Col xs={24} sm={12} xl={8}>
+            <Field control={control} name="extra_discount_per_unit" label={`${extraMaterial.name} discount per unit (Rs)`}>{(f) => <MoneyInput {...f} />}</Field>
+          </Col>}
+        </Row>
+      )}
+      {showNote && <Field control={control} name="notes" label="Notes">{(f) => <Input {...f} value={f.value ?? ''} maxLength={500} />}</Field>}
+      <h3 className="entry-step">3 · {editing ? 'Review changes' : 'Payment and order status'}</h3>
       {!editing && (
         <Row gutter={12} className="challan-pay">
-          <Col xs={24} sm={12} lg={8}>
+          <Col xs={24} md={12} xl={10}>
             <Field control={control} name="pay" label="Payment">
               {(f) => (
                 <Segmented
@@ -714,22 +732,15 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
             </Field>
           </Col>
           {pay === 'part' && (
-            <Col xs={12} sm={6} lg={5}>
+            <Col xs={12} sm={6} xl={5}>
               <Field control={control} name="paid_amount" label="Amount received" required>{(f) => <MoneyInput {...f} />}</Field>
             </Col>
           )}
           {pay !== 'credit' && (
-            <Col xs={12} sm={6} lg={5}>
+            <Col xs={12} sm={6} xl={5}>
               <Field control={control} name="money_account_id" label="Received in" required>
                 {(f) => <EntitySelect id={f.id} options={optionsOf(lookups.moneyAccounts)} value={f.value} onChange={f.onChange} allowClear={false} />}
               </Field>
-            </Col>
-          )}
-          {customerId && khata && total > 0 && (
-            <Col xs={24} lg={pay === 'credit' ? 16 : pay === 'part' ? 6 : 11}>
-              <Typography.Text type="secondary" className="challan-extra-hint">
-                {!delivered && !paidNow ? (localPickup ? 'Order awaiting pickup. The sale posts when collected.' : 'Order: the khata changes when it is marked delivered') : after > 0 ? <>Udhaar after this: <Money value={after} /></> : after < 0 ? <>Advance left after this: <Money value={-after} /></> : 'Khata will be clear'}
-              </Typography.Text>
             </Col>
           )}
         </Row>
@@ -766,34 +777,6 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         />
       )}
       {editing && <EditReasonField value={editReason} onChange={setEditReason} showError={triedSave} />}
-      <Row gutter={12} align="bottom">
-        <Col xs={24} lg={12}>
-          <Field control={control} name="notes" label="Notes">{(f) => <Input {...f} value={f.value ?? ''} maxLength={500} />}</Field>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Space align="center" style={{ width: '100%', justifyContent: 'flex-end', marginBottom: 12 }} wrap>
-            <Field control={control} name="delivered" label={localPickup ? 'Pickup' : 'Delivery'}>
-              {(f) => (
-                <Checkbox
-                  id={f.id}
-                  checked={f.value}
-                  disabled={alreadyDelivered}
-                  onChange={(e) => f.onChange(e.target.checked)}
-                  title={localPickup ? 'Tick once the customer takes the material' : alreadyDelivered ? 'Delivered challans stay delivered' : 'Tick once the material reached the customer'}
-                >
-                  {localPickup ? 'Customer collected' : 'Delivered'}
-                </Checkbox>
-              )}
-            </Field>
-            <Typography.Text>
-              Total: <Typography.Text strong><Money value={total} /></Typography.Text>
-            </Typography.Text>
-            <Button type="primary" htmlType="submit" loading={saving} size="large">
-              {editing ? 'Save changes' : 'Save & next (Enter)'}
-            </Button>
-          </Space>
-        </Col>
-      </Row>
       {missingLoadSize && material && (
         <Alert
           showIcon
@@ -814,6 +797,39 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           }
         />
       )}
+      <div className="save-strip challan-review">
+        <div>
+          <Field control={control} name="delivered" label={localPickup ? 'Pickup' : 'Delivery'}>
+            {(f) => (
+              <Checkbox
+                id={f.id}
+                checked={f.value}
+                disabled={alreadyDelivered}
+                onChange={(e) => f.onChange(e.target.checked)}
+                title={localPickup ? 'Tick once the customer takes the material' : alreadyDelivered ? 'Delivered challans stay delivered' : 'Tick once the material reached the customer'}
+              >
+                {localPickup ? 'Customer collected' : 'Delivered'}
+              </Checkbox>
+            )}
+          </Field>
+          {!delivered && <strong>{localPickup ? 'Awaiting pickup' : 'Pending'}</strong>}
+        </div>
+        <div aria-live="polite">
+          <div className="review-total">Total: <Money value={total} bold /></div>
+          {!editing && <>
+            <div>Amount received · <Money value={paidNow} /></div>
+            {customerId && khata && total > 0 && (
+              <div>{after > 0 ? <>Udhaar after this: <Money value={after} /></> : after < 0 ? <>Advance left after this: <Money value={-after} /></> : 'Khata will be clear'}</div>
+            )}
+            {!delivered && <div>
+              {localPickup ? 'Order awaiting pickup. The sale posts when collected.' : paidNow ? 'The sale posts when marked delivered.' : 'Order: the khata changes when it is marked delivered'}
+            </div>}
+          </>}
+        </div>
+        <Button type="primary" htmlType="submit" loading={saving} size="large">
+          {editing ? 'Save changes' : 'Save & next (Enter)'}
+        </Button>
+      </div>
       <QuickAddParty
         open={quick?.kind === 'customer'}
         type="customer"

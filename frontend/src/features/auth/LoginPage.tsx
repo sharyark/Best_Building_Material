@@ -41,11 +41,11 @@ const COPY: Record<Portal, { title: string; subtitle: string; accent: string; ot
   },
 }
 
-const shell = { minHeight: '100vh', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', background: '#f0f2f5' } as const
+const shell = { minHeight: '100vh', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', background: 'var(--bg)' } as const
 
 function ArtPanel() {
   return (
-    <div className="login-art" style={{ position: 'relative', overflow: 'hidden', color: '#fff', padding: 40, background: 'linear-gradient(135deg, #17406a 0%, #1f4e79 50%, #2b7a8c 100%)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+    <div className="login-art" style={{ position: 'relative', overflow: 'hidden', color: '#fff', padding: 40, background: 'var(--art)', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
       <HeroArt style={{ maxWidth: '100%', width: '100%', height: 'auto', opacity: 0.95 }} />
       <Typography.Title style={{ color: '#fff', margin: '0 0 8px' }}>{t('app.name')}</Typography.Title>
       <Typography.Paragraph style={{ color: 'rgba(255,255,255,.85)', fontSize: 16, maxWidth: 380 }}>
@@ -67,7 +67,7 @@ export function LoginChooser() {
           <Typography.Title level={3} style={{ textAlign: 'center' }}>Who is signing in?</Typography.Title>
           {(['admin', 'accountant'] as Portal[]).map((p) => (
             <Link key={p} to={`/${p}/login`}>
-              <Card hoverable style={{ marginBottom: 12, borderRadius: 12, borderLeft: `5px solid ${COPY[p].accent}` }}>
+              <Card hoverable style={{ marginBottom: 12, borderRadius: 14, borderLeft: `5px solid ${COPY[p].accent}` }}>
                 <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
                   <div style={{ fontSize: 26, color: COPY[p].accent }}>{COPY[p].icon}</div>
                   <div>
@@ -103,7 +103,7 @@ export default function LoginPage({ portal }: { portal: Portal }) {
     <div style={shell} className="login-grid">
       <ArtPanel />
       <div style={{ display: 'grid', placeItems: 'center', padding: 16 }}>
-        <Card style={{ width: '100%', maxWidth: 400, borderRadius: 12, borderTop: `5px solid ${copy.accent}`, boxShadow: '0 6px 24px rgba(16,38,59,.08)' }}>
+        <Card style={{ width: '100%', maxWidth: 400, borderRadius: 14, borderTop: `5px solid ${copy.accent}`, boxShadow: '0 6px 24px rgba(16,38,59,.08)' }}>
           <div style={{ textAlign: 'center', fontSize: 30, color: copy.accent }}>{copy.icon}</div>
           <Typography.Title level={3} style={{ textAlign: 'center', margin: '4px 0' }}>{copy.title}</Typography.Title>
           <Typography.Paragraph type="secondary" style={{ textAlign: 'center' }}>{copy.subtitle}</Typography.Paragraph>

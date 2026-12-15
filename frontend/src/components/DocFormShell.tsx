@@ -22,7 +22,7 @@ export function DocFormShell({ onSubmit, saving, children, extra, editReason }: 
     <Form layout="vertical" onFinish={finish} autoComplete="off">
       {children}
       {editReason && <EditReasonField value={editReason.value} onChange={editReason.onChange} showError={tried} />}
-      <Space style={{ width: '100%', justifyContent: 'space-between' }} wrap>
+      <Space className="save-strip" style={{ width: '100%', justifyContent: 'space-between' }} wrap>
         <div>{extra}</div>
         <Button type="primary" htmlType="submit" loading={saving} size="large">Save</Button>
       </Space>

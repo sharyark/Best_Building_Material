@@ -3,7 +3,7 @@ import type { ColumnsType } from 'antd/es/table'
 import type { ReportColumn, ReportData } from '@/api/types'
 import { formatDate } from '@/lib/date'
 import { type BalanceKind, formatDrCr, formatMoney, formatQty } from '@/lib/format'
-import { STICKY_HEADER } from './tableDefaults'
+import { headingWidths, STICKY_HEADER } from './tableDefaults'
 
 type Cell = string | number | null
 
@@ -47,7 +47,7 @@ export function ReportView({ data, loading }: { data?: ReportData; loading?: boo
       sticky={STICKY_HEADER}
       size="small"
       loading={loading}
-      columns={columns}
+      columns={headingWidths(columns)}
       dataSource={(data?.rows ?? []).map((r, i) => ({ ...r, __key: i }))}
       rowKey="__key"
       pagination={false}
@@ -56,7 +56,7 @@ export function ReportView({ data, loading }: { data?: ReportData; loading?: boo
       summary={() =>
         totals ? (
           <Table.Summary fixed>
-            <Table.Summary.Row style={{ background: '#fafafa' }}>
+            <Table.Summary.Row style={{ background: 'var(--soft)' }}>
               {(data?.columns ?? []).map((c, i) => (
                 <Table.Summary.Cell key={c.key} index={i} align={numeric.has(c.type) ? 'right' : 'left'}>
                   <Typography.Text strong>{renderCell((totals[c.key] ?? null) as Cell, c.type, kind)}</Typography.Text>
