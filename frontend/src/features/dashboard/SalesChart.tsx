@@ -3,9 +3,9 @@ import dayjs from 'dayjs'
 import type { Dashboard } from '@/api/types'
 import { formatCurrency, formatShort, toNumber } from '@/lib/format'
 
-// One series: past days in a lighter step of the app blue, today in the full blue (both >= 3:1 on white).
-const PAST = '#7393b8'
-const TODAY = '#1f4e79'
+// One series: past days in a lighter step of the accent, today in the full accent.
+const PAST = 'color-mix(in srgb, var(--acc) 50%, var(--card))'
+const TODAY = 'var(--acc)'
 
 /** Round the top of the axis up to a clean number (1, 2, 2.5, 3, 4, 5 x 10^n) so ticks read 0 / 1.5 lakh / 3 lakh. */
 function niceMax(v: number): number {

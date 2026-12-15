@@ -73,8 +73,8 @@ test.describe('admin', () => {
   test.afterAll(async () => ctx.close())
 
   test('dashboard shows seeded demo numbers', async () => {
-    await expect(page.getByText('Receivable: customers owe us')).toBeVisible()
-    await expect(page.getByText('Biggest outstanding balances')).toBeVisible()
+    await expect(page.getByText('Customers owe you (udhaar)')).toBeVisible()
+    await expect(page.getByText('Biggest balances')).toBeVisible()
     await expect(page.getByText(/Rs [\d,]+\.\d{2}/).first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'New challan' })).toBeVisible()
   })
@@ -170,6 +170,7 @@ test.describe('admin', () => {
 
   test('void needs a reason', async () => {
     await page.goto('/challans')
+    await page.getByRole('tab', { name: /Record/ }).click()
     await page.getByRole('button', { name: 'Void' }).first().click()
     await page.getByRole('button', { name: 'Void it' }).click()
     await expect(page.getByText(/Give a reason/)).toBeVisible()
@@ -208,6 +209,7 @@ test.describe('accountant', () => {
     await expect(page.getByRole('menuitem', { name: 'Admin' })).toHaveCount(0)
     await page.goto('/challans')
     await expect(page.getByRole('heading', { name: 'Challans', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: /Record/ }).click()
     await expect(page.locator('.ant-table-row').first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Void' })).toHaveCount(0)
     await page.goto('/reports')

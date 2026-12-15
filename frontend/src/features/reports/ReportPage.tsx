@@ -90,7 +90,7 @@ export default function ReportPage({ config, embedded = false }: { config: Repor
           <Select style={{ width: 190 }} value={values.direction} onChange={(direction) => set({ direction })} options={[{ value: 'in', label: 'Money received' }, { value: 'out', label: 'Money paid out' }]} />
         )}
         {config.filters.includes('outstandingKind') && (
-          <Select style={{ width: 240 }} value={values.kind} onChange={(kind) => set({ kind })} options={[{ value: 'receivable', label: 'Receivable (customers owe us)' }, { value: 'payable', label: 'Payable (we owe suppliers)' }]} />
+          <Select style={{ width: 290 }} value={values.kind} onChange={(kind) => set({ kind })} options={[{ value: 'receivable', label: 'Receivable (customers owe us)' }, { value: 'payable', label: 'Payable (we owe suppliers)' }]} />
         )}
         <Button icon={<FileExcelOutlined />} disabled={!ready} onClick={() => download('xlsx')}>Excel</Button>
         <Button icon={<FilePdfOutlined />} disabled={!ready} onClick={() => download('pdf')}>PDF</Button>

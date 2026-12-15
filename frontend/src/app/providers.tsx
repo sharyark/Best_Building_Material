@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { App as AntApp, ConfigProvider, theme } from 'antd'
+import { App as AntApp, ConfigProvider } from 'antd'
 import type { ReactNode } from 'react'
 import { AuthProvider } from './AuthContext'
+import { appTheme } from './theme'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,13 +12,7 @@ const queryClient = new QueryClient({
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <ConfigProvider
-      theme={{
-        algorithm: theme.defaultAlgorithm,
-        token: { colorPrimary: '#1f4e79', borderRadius: 6, fontSize: 14 },
-        components: { Table: { cellPaddingBlock: 8 } },
-      }}
-    >
+    <ConfigProvider theme={appTheme()}>
       <AntApp>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>{children}</AuthProvider>

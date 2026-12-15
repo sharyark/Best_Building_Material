@@ -5,13 +5,13 @@ import { Link } from 'react-router-dom'
 export type Tone = 'blue' | 'green' | 'amber' | 'teal' | 'purple' | 'red' | 'slate'
 
 const TONES: Record<Tone, { bg: string; fg: string }> = {
-  blue: { bg: '#e6f0fa', fg: '#1f4e79' },
-  green: { bg: '#e6f6ec', fg: '#2f8f4e' },
-  amber: { bg: '#fdf1dd', fg: '#b7791f' },
-  teal: { bg: '#e0f4f5', fg: '#23858f' },
-  purple: { bg: '#efe9fa', fg: '#6b4fb3' },
-  red: { bg: '#fdeaea', fg: '#c0392b' },
-  slate: { bg: '#eef1f4', fg: '#56606b' },
+  blue: { bg: 'color-mix(in srgb, var(--info) 14%, transparent)', fg: 'var(--info)' },
+  green: { bg: 'color-mix(in srgb, var(--ok) 14%, transparent)', fg: 'var(--ok)' },
+  amber: { bg: 'color-mix(in srgb, var(--warn) 14%, transparent)', fg: 'var(--warn)' },
+  teal: { bg: 'color-mix(in srgb, var(--teal) 14%, transparent)', fg: 'var(--teal)' },
+  purple: { bg: 'color-mix(in srgb, var(--purple) 14%, transparent)', fg: 'var(--purple)' },
+  red: { bg: 'color-mix(in srgb, var(--bad) 14%, transparent)', fg: 'var(--bad)' },
+  slate: { bg: 'color-mix(in srgb, var(--mute) 14%, transparent)', fg: 'var(--mute)' },
 }
 
 /** Dashboard tile: tinted icon badge, small label, one big number. Moderate colour on purpose. */
@@ -21,7 +21,7 @@ export function StatCard({ title, value, icon, tone = 'blue', to, valueColor }: 
     <Card
       size="small"
       hoverable={Boolean(to)}
-      style={{ borderRadius: 12, borderColor: '#edf0f3', boxShadow: '0 1px 3px rgba(16,38,59,.06)', height: '100%' }}
+      style={{ borderRadius: 14, borderColor: 'var(--line)', boxShadow: 'var(--shadow)', height: '100%' }}
       styles={{ body: { display: 'flex', gap: 12, alignItems: 'center', padding: 14 } }}
     >
       <div style={{ width: 42, height: 42, borderRadius: 10, background: t.bg, color: t.fg, display: 'grid', placeItems: 'center', fontSize: 20, flex: 'none' }}>
@@ -31,7 +31,7 @@ export function StatCard({ title, value, icon, tone = 'blue', to, valueColor }: 
         <Typography.Text type="secondary" style={{ fontSize: 12.5, display: 'block', lineHeight: 1.3 }}>
           {title}
         </Typography.Text>
-        <div style={{ fontSize: 19, fontWeight: 600, color: valueColor ?? '#17283a', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+        <div style={{ font: '800 22px/1.2 var(--font-head)', color: valueColor ?? 'var(--ink)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
       </div>
     </Card>
   )

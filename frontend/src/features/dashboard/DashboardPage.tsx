@@ -15,11 +15,11 @@ import { formatDate, rangeFromUrl, today } from '@/lib/date'
 import { formatCurrency, formatQty, formatShort, toNumber } from '@/lib/format'
 import { SalesChart } from './SalesChart'
 
-const GOOD = '#2f7d4f'
-const BAD = '#b23a48'
-const WARN = '#b45309'
-const INK = '#17283a'
-const cardStyle = { borderRadius: 12, borderColor: '#edf0f3', boxShadow: '0 1px 3px rgba(16,38,59,.06)', height: '100%' }
+const GOOD = 'var(--ok)'
+const BAD = 'var(--bad)'
+const WARN = 'var(--warn)'
+const INK = 'var(--ink)'
+const cardStyle = { borderRadius: 14, borderColor: 'var(--line)', boxShadow: 'var(--shadow)', height: '100%' }
 
 const rs = (v: string | number) => formatCurrency(v).replace(/\.00$/, '')
 
@@ -93,7 +93,7 @@ export default function DashboardPage() {
   const { data: d, isLoading, error } = useGet<Dashboard>('/reports/dashboard', { on: day }, { staleTime: 10_000 })
   const canKhata = usePermission('report.khata')
   const canMoneyLines = usePermission('report.cashbook')
-  if (error) return <Alert type="error" showIcon message={apiError(error).message} />
+  if (error) return <><HeroBanner /><Alert type="error" showIcon message={apiError(error).message} /></>
   if (isLoading || !d) return <><HeroBanner /><Skeleton active paragraph={{ rows: 10 }} /></>
   const dayWord = isToday ? 'today' : `on ${formatDate(day)}`
   const before = isToday ? 'yesterday' : 'the day before'

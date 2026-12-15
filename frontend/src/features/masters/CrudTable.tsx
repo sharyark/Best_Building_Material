@@ -12,7 +12,7 @@ import { EntitySelect, type Option } from '@/components/EntitySelect'
 import { useDebounce } from '@/hooks/useDebounce'
 import { usePermission } from '@/hooks/usePermission'
 import { moneyField, optionalMoney, qtyField } from '@/lib/schemas'
-import { STICKY_HEADER } from '@/components/tableDefaults'
+import { headingWidths, STICKY_HEADER } from '@/components/tableDefaults'
 
 export interface FieldSpec {
   name: string
@@ -153,7 +153,7 @@ export function CrudTable<T extends Row>({
         size="small"
         rowKey="id"
         loading={isLoading}
-        columns={cols}
+        columns={headingWidths(cols)}
         dataSource={data?.items ?? []}
         scroll={{ x: 'max-content' }}
         pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }}

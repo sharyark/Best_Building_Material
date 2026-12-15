@@ -1,5 +1,5 @@
 import { CloudDownloadOutlined, FileExcelOutlined, FileTextOutlined } from '@ant-design/icons'
-import { App, Button, Card, Space, Typography } from 'antd'
+import { App, Button, Space, Typography } from 'antd'
 import { useState } from 'react'
 import { apiError } from '@/api/client'
 import { usePage } from '@/api/hooks'
@@ -40,7 +40,7 @@ export function ExportCard({ endpoint, noun, plural = `${noun}s` }: { endpoint: 
   }
 
   return (
-    <Card size="small" style={{ marginBottom: 16 }} title={<Space><CloudDownloadOutlined />Export / backup</Space>}>
+    <details className="export-tools"><summary><CloudDownloadOutlined /> Export / backup</summary>
       <Space wrap align="center">
         <DateRangeField value={range} onChange={setRange} />
         <Typography.Text type={count === 0 ? 'warning' : undefined} strong={Boolean(count)}>
@@ -56,6 +56,6 @@ export function ExportCard({ endpoint, noun, plural = `${noun}s` }: { endpoint: 
       <Typography.Paragraph type="secondary" style={{ margin: '8px 0 0', fontSize: 13 }}>
         Pick the days here (the list filter below does not change the export). All {plural} for those days are saved, voided ones included. Copy the file to a USB drive to keep a backup.
       </Typography.Paragraph>
-    </Card>
+    </details>
   )
 }

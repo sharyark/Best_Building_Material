@@ -1,8 +1,8 @@
-import { Button, Space, Typography } from 'antd'
+import { Button, Typography } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/app/AuthContext'
 import { formatDate } from '@/lib/date'
-import { HeroArt } from './HeroArt'
+import { BookOutlined, CarOutlined, FileTextOutlined, InboxOutlined, LoginOutlined, LogoutOutlined, PlusOutlined, ShopOutlined, ToolOutlined } from '@ant-design/icons'
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -12,54 +12,31 @@ function greeting(): string {
 export function HeroBanner({ date, trips, isToday = true }: { date?: string; trips?: number; isToday?: boolean }) {
   const { user, can } = useAuth()
   const navigate = useNavigate()
+  const actions = [
+    ['challan.create', '/challans', PlusOutlined, 'New challan', 'Delivery or pickup'],
+    ['challan.create', '/challans?pending=1', CarOutlined, 'Pending orders', 'Awaiting delivery or pickup'],
+    ['payment.create', '/payments?new=in', LoginOutlined, 'Receive payment', 'Money in'],
+    ['payment.create', '/payments?new=out', LogoutOutlined, 'Make payment', 'Money out'],
+    ['report.khata', '/reports/khata', BookOutlined, 'Open khata', 'Customer / supplier'],
+    ['expense.create', '/expenses', ToolOutlined, 'Diesel / expense', 'Fuel stock and spending'],
+    ['purchase.create', '/purchases?new=1', InboxOutlined, 'New purchase', 'Material for the yard'],
+    ['invoice.create', '/invoices?new=1', FileTextOutlined, 'Create bill', 'Challans and rentals'],
+    ['expense.create', '/expenses?new=food', ShopOutlined, 'Khana (food)', 'Daily meal expense'],
+  ] as const
   return (
-    <div
-      style={{
-        position: 'relative',
-        overflow: 'hidden',
-        borderRadius: 12,
-        padding: '22px 24px',
-        marginBottom: 16,
-        color: '#fff',
-        minHeight: 150,
-        background: 'linear-gradient(120deg, #17406a 0%, #1f4e79 45%, #2b7a8c 100%)',
-        boxShadow: '0 6px 18px rgba(31,78,121,.25)',
-      }}
-    >
-      <HeroArt />
-      <div style={{ position: 'relative', maxWidth: 560 }}>
-        <Typography.Title level={3} style={{ color: '#fff', margin: 0 }}>
-          {greeting()}, {user?.name}
-        </Typography.Title>
-        <Typography.Text style={{ color: 'rgba(255,255,255,.85)' }}>
-          {date ? formatDate(date) : ''}
-          {trips !== undefined && ` · ${trips} trip${trips === 1 ? '' : 's'} out of the yard${isToday ? ' today' : ''}`}
-        </Typography.Text>
-        <div style={{ marginTop: 16 }}>
-          <Space wrap>
-            {can('challan.create') && (
-              <Button type="primary" ghost style={{ background: '#fff', color: '#1f4e79', borderColor: '#fff', fontWeight: 600 }} onClick={() => navigate('/challans')}>
-                New challan
-              </Button>
-            )}
-            {can('payment.create') && (
-              <Button ghost style={{ color: '#fff', borderColor: 'rgba(255,255,255,.7)' }} onClick={() => navigate('/payments')}>
-                Receive payment
-              </Button>
-            )}
-            {can('expense.create') && (
-              <Button ghost style={{ color: '#fff', borderColor: 'rgba(255,255,255,.7)' }} onClick={() => navigate('/expenses')}>
-                Diesel / expense
-              </Button>
-            )}
-            {can('expense.create') && (
-              <Button ghost style={{ color: '#fff', borderColor: 'rgba(255,255,255,.7)' }} onClick={() => navigate('/expenses?new=food')}>
-                Khana (food)
-              </Button>
-            )}
-          </Space>
-        </div>
-      </div>
-    </div>
+    <section className="daily-desk" aria-label="Daily entries">
+      <header>
+        <Typography.Title level={3} style={{ margin: 0 }}>{greeting()}, {user?.name}</Typography.Title>
+        <span>{date && formatDate(date)}{trips !== undefined && ` · ${trips} trip${trips === 1 ? '' : 's'} out of the yard${isToday ? ' today' : ''}`}</span>
+      </header>
+      <nav className="desk-actions">
+        {actions.filter(([perm]) => can(perm)).map(([, url, Icon, label, hint]) => (
+          <Button key={url} onClick={() => navigate(url)}>
+            <Icon aria-hidden />
+            <span><span>{label}</span><small>{hint}</small></span>
+          </Button>
+        ))}
+      </nav>
+    </section>
   )
 }

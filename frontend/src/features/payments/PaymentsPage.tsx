@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Col, Input, Radio, Row, Select, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -74,6 +75,7 @@ function PaymentFormView({ doc, preset, onDone }: DocFormProps<Payment, Preset>)
         })
       })}
     >
+      <h3 className="entry-step">{direction === 'in' ? 'Receipt (money in)' : 'Payment (money out)'}</h3>
       <Row gutter={12}>
         <Col xs={24} sm={8}><Field control={control} name="date" label="Date" required>{(f) => <DateField id={f.id} value={f.value} onChange={f.onChange} />}</Field></Col>
         <Col xs={24} sm={16}>
@@ -121,6 +123,8 @@ function PaymentFormView({ doc, preset, onDone }: DocFormProps<Payment, Preset>)
 }
 
 export default function PaymentsPage() {
+  const [search] = useSearchParams()
+  const shortcut = search.get('new')
   const lookups = useLookups()
   const columns: ColumnsType<Payment> = [
     { title: 'Voucher', dataIndex: 'voucher_no' },
@@ -144,6 +148,7 @@ export default function PaymentsPage() {
       voidPerm="payment.void"
       docLabel={(d) => `voucher ${d.voucher_no}`}
       Form={PaymentFormView}
+      autoOpen={shortcut === 'in' || shortcut === 'out' ? { preset: { direction: shortcut } } : undefined}
       newButtons={[{ label: 'New receipt (money in)', preset: { direction: 'in' } }, { label: 'New payment (money out)', preset: { direction: 'out' } }]}
       filters={[{ param: 'party_id', placeholder: 'Any party', options: optionsOf(lookups.parties) }, { param: 'staff_id', placeholder: 'Any staff', options: optionsOf(lookups.allStaff) }]}
       printUrl={(d) => `/payments/${d.id}/pdf`}

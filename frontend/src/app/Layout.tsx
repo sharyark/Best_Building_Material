@@ -101,7 +101,7 @@ export default function AppLayout() {
       mode="inline"
       theme={mobile ? 'light' : 'dark'}
       selectedKeys={[selectedKey(location.pathname)]}
-      defaultOpenKeys={['entries', 'admin']}
+      defaultOpenKeys={location.pathname.startsWith('/admin') ? ['entries', 'admin'] : ['entries']}
       items={items as never}
       onClick={({ key }) => {
         navigate(key)
@@ -113,8 +113,8 @@ export default function AppLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       {!mobile && (
-        <Sider width={230} theme="dark" style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'auto' }}>
-          <div style={{ color: '#fff', fontWeight: 600, fontSize: 17, padding: '18px 20px', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Sider width={230} theme="dark" className="app-sider" style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'auto' }}>
+          <div className="app-brand">
             <img src="/favicon.svg" alt="" width={28} height={28} />
             {t('app.name')}
           </div>
@@ -123,20 +123,19 @@ export default function AppLayout() {
       )}
       <Layout>
         <Header
+          className="app-header"
           style={{
-            background: '#fff',
             padding: '0 16px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: '1px solid #eee',
             position: 'sticky',
             top: 0,
             zIndex: 10,
           }}
         >
           {mobile ? (
-            <Button type="text" icon={<MenuOutlined />} aria-label="Open menu" onClick={() => setDrawer(true)} />
+            <Button type="text" icon={<MenuOutlined />} aria-label="Open menu" onClick={() => setDrawer(true)}>Menu</Button>
           ) : (
             <span />
           )}
