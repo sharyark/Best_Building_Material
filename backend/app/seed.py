@@ -25,7 +25,7 @@ from app.core.db import Base, SessionLocal, engine
 from app.core.security import hash_password
 from app.modules.auth.models import User
 from app.modules.deliveries import service as deliveries
-from app.modules.deliveries.schemas import DeliveryIn
+from app.modules.deliveries.schemas import DeliveryIn, DeliveryItemIn
 from app.modules.expenses import service as expenses
 from app.modules.expenses.schemas import ExpenseIn
 from app.modules.invoices import service as invoices
@@ -216,10 +216,11 @@ def run(db) -> None:
                 materials["Cement - OPC"] if name == "Rait (Sand)" and not load_unit and rnd.random() < 0.2 else None
             )
             extra_qty = Decimal(10) if extra else None
+            extra_kind = "extra"
             # a half trolley is often shared: half one material, half another
             if half and not load_unit and rnd.random() < 0.5:
                 extra = materials[rnd.choice([n for n in ("Rait (Sand)", "Bajri (Gravel)", "Crush") if n != name])]
-                extra_qty = qty * Decimal("0.5")
+                extra_qty, extra_kind = qty * Decimal("0.5"), "half"
             stock_qty = qty * (m.dumper_qty if load_unit else 1)
             if db.get(StockItem, m.id).qty_on_hand < stock_qty:
                 restock(day, name, 40 if loose else 400)
@@ -229,7 +230,7 @@ def run(db) -> None:
                 date=day, customer_id=cust.id, site_id=rnd.choice(sites[cust.id]).id, material_id=m.id, qty=qty,
                 load_unit=load_unit, load_size="half" if half else "full",
                 freight_amount=Decimal(rnd.choice([0, 500, 800, 1000, 1500])), vehicle_id=veh.id, driver_id=drv.id,
-                extra_material_id=extra.id if extra else None, extra_qty=extra_qty,
+                items=[DeliveryItemIn(kind=extra_kind, material_id=extra.id, qty=extra_qty)] if extra else [],
             ))[0]  # fmt: skip
             if cust is cash_customer:  # pays on the spot, as the challan screen's "Paid in full" does
                 receipt, _ = payments.create(db, PaymentIn(
@@ -357,7 +358,8 @@ def run(db) -> None:
                     money_account_id=bank.id, amount=due,
                 ))  # fmt: skip
     cust = customers[0]
-    d_list, r_list = invoices.uninvoiced(db, cust.id, cutover, today, None)
+    open_docs = invoices.uninvoiced(db, cust.id, cutover, today, None)
+    d_list, r_list = open_docs["deliveries"], open_docs["rentals"]
     if d_list:
         invoices.create(db, InvoiceIn(
             date=today, customer_id=cust.id, period_from=cutover, period_to=today, is_tax_invoice=True,

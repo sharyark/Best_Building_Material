@@ -122,7 +122,9 @@ def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
     d = get_or_404(db, Delivery, delivery_id, "Challan")
     customer = db.get(Party, d.customer_id)
     material = db.get(Material, d.material_id)
-    extra = db.get(Material, d.extra_material_id) if d.extra_material_id else None
+    # Other materials on the trip, each with its name: (item, material name).
+    extra = [(i, db.get(Material, i.material_id).name) for i in d.items]
+    show_discount = bool(d.discount_per_unit or any(i.discount_per_unit for i, _ in extra))
     site = db.get(Site, d.site_id) if d.site_id else None
     vehicle = db.get(Vehicle, d.vehicle_id) if d.vehicle_id else None
     driver = db.get(Staff, d.driver_id) if d.driver_id else None
@@ -146,12 +148,11 @@ def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
         )  # fmt: skip
         + "<table class='items'><tr><th>Material</th><th class='r'>Qty</th><th class='r'>Rate</th><th class='r'>Amount</th></tr>"
         f"<tr><td>{html.escape(material.name)}{' (half load)' if d.load_size == 'half' else ''}</td><td class='r'>{fmt_qty(d.qty)} {d.unit}</td>"
-        f"<td class='r'>{_printed_rate(d.sale_rate, d.discount_per_unit, d.discount_per_unit or d.extra_discount_per_unit)}</td><td class='r'>{fmt_money(d.sale_amount)}</td></tr>"
-        + (
-            f"<tr><td>{html.escape(extra.name)}</td><td class='r'>{fmt_qty(d.extra_qty)} {d.extra_unit}</td>"
-            f"<td class='r'>{_printed_rate(d.extra_rate, d.extra_discount_per_unit, d.discount_per_unit or d.extra_discount_per_unit)}</td><td class='r'>{fmt_money(d.extra_amount)}</td></tr>"
-            if extra
-            else ""
+        f"<td class='r'>{_printed_rate(d.sale_rate, d.discount_per_unit, show_discount)}</td><td class='r'>{fmt_money(d.sale_amount)}</td></tr>"
+        + "".join(
+            f"<tr><td>{html.escape(name)}{' (other half)' if i.kind == 'half' else ''}</td><td class='r'>{fmt_qty(i.qty)} {i.unit}</td>"
+            f"<td class='r'>{_printed_rate(i.rate, i.discount_per_unit, show_discount)}</td><td class='r'>{fmt_money(i.amount)}</td></tr>"
+            for i, name in extra
         )
         + (
             f"<tr><td>Freight (bhara)</td><td></td><td></td><td class='r'>{fmt_money(d.freight_amount)}</td></tr>"
@@ -190,13 +191,13 @@ def _challan_thermal(db: Session, d: Delivery, paper: str, customer, material, e
         d.discount_per_unit,
         d.sale_amount,
     )
-    if extra:
+    for i, name in extra:
         lines += item(
-            extra.name,
-            f"{fmt_qty(d.extra_qty)} {d.extra_unit}",
-            d.extra_rate,
-            d.extra_discount_per_unit,
-            d.extra_amount,
+            name + (" (other half)" if i.kind == "half" else ""),
+            f"{fmt_qty(i.qty)} {i.unit}",
+            i.rate,
+            i.discount_per_unit,
+            i.amount,
         )
     if d.freight_amount:
         lines += f"<tr><td>Freight (bhara)</td><td class='r'>{fmt_money(d.freight_amount)}</td></tr>"
@@ -252,6 +253,26 @@ def invoice_pdf(db: Session, invoice_id: int) -> Response:
         if inv.is_tax_invoice
         else ""
     )
+    # Below the bill total: the khata before the period, the payments picked as already paid, what is due now.
+    paid = invoice_service.payments_of(db, inv) if inv.status == "active" else []
+    account_rows = ""
+    # Printed for the customer: an advance reads as "advance", not as a minus sign.
+    if inv.previous_balance is not None:
+        prev_label = "Previous advance" if inv.previous_balance < 0 else "Previous balance"
+        account_rows += f"<tr><td colspan='5' class='r'>{prev_label} (before {fmt_date(inv.period_from)})</td><td class='r'>{'-' if inv.previous_balance < 0 else ''}{fmt_money(abs(inv.previous_balance))}</td></tr>"
+    account_rows += "".join(
+        f"<tr><td class='n'>{fmt_date(p.date)}</td><td class='n'>{html.escape(p.voucher_no)}</td>"
+        f"<td colspan='3'>Paid ({html.escape(p.mode)}){' - ' + html.escape(p.notes) if p.notes else ''}</td>"
+        f"<td class='r'>-{fmt_money(p.amount)}</td></tr>"
+        for p in paid
+    )
+    if paid:
+        account_rows += (
+            f"<tr><td colspan='5' class='r'>Total paid</td><td class='r'>-{fmt_money(inv.paid_amount)}</td></tr>"
+        )
+    if account_rows:
+        due_label = "Advance left with us" if inv.balance_due < 0 else "Balance due"
+        account_rows += f"<tr class='tot'><td colspan='5' class='r'>{due_label}</td><td class='r'>{fmt_money(abs(inv.balance_due))}</td></tr>"
     status = (
         "<p style='color:#b00;font-weight:bold'>VOID: " + html.escape(inv.void_reason or "") + "</p>"
         if inv.status == "void"
@@ -268,7 +289,7 @@ def invoice_pdf(db: Session, invoice_id: int) -> Response:
                 ("Period", f"{fmt_date(inv.period_from)} to {fmt_date(inv.period_to)}"),
             ]
         )  # fmt: skip
-        + "<table class='items'><tr><th>Date</th><th>Challan</th><th>Details</th><th class='r'>Qty</th>"
+        + "<table class='items'><tr><th>Date</th><th>No.</th><th>Details</th><th class='r'>Qty</th>"
         "<th class='r'>Rate</th><th class='r'>Amount</th></tr>"
         + rows
         + f"<tr><td colspan='5' class='r'>Subtotal</td><td class='r'>{fmt_money(inv.subtotal)}</td></tr>"
@@ -278,7 +299,9 @@ def invoice_pdf(db: Session, invoice_id: int) -> Response:
             else ""
         )
         + tax_rows
-        + f"<tr class='tot'><td colspan='5' class='r'>Total</td><td class='r'>{fmt_money(inv.total)}</td></tr></table>"
+        + f"<tr class='tot'><td colspan='5' class='r'>{'Bill total' if account_rows else 'Total'}</td><td class='r'>{fmt_money(inv.total)}</td></tr>"
+        + account_rows
+        + "</table>"
     )
     title = "Tax invoice" if inv.is_tax_invoice else "Bill"
     return _pdf(_page(title, inv.invoice_no, body, a4=True), f"{inv.invoice_no.replace('/', '_')}.pdf")
@@ -296,6 +319,8 @@ def payment_pdf(db: Session, payment_id: int, paper: Paper = "a5") -> Response:
         if p.purpose == "sal_trip"
         else []
     )
+    if p.purpose == "local":
+        split = [("Local cash for", p.head or "")]
     if paper != "a5":
         cur = get_settings().currency_symbol
         body = (

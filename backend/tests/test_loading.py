@@ -1,0 +1,135 @@
+"""How a trolley is filled at the yard: by a loader's bucket (the loader's driver earns one trip per trolley) or by
+hand (no loader pay). Optional: a challan without it behaves as before."""
+
+from decimal import Decimal
+
+from tests.conftest import TODAY
+from tests.test_core_flow import assert_books_balance, challan, purchase
+
+
+def D(v):
+    return Decimal(str(v))
+
+
+def operator(w, trip_rate="100"):
+    return w.post(
+        "/masters/staff",
+        {"name": "Gulzar", "role": "operator", "wage_type": "monthly", "wage_amount": "20000",
+         "trip_rate": trip_rate, "default_vehicle_id": w.loader["id"]},
+    )  # fmt: skip
+
+
+def bucket(w, op, **extra):
+    return {"loading": "bucket", "loader_vehicle_id": w.loader["id"], "loader_driver_id": op["id"], **extra}
+
+
+def preview(w, staff_id):
+    return w.get(
+        "/labour/settlements/preview", staff_id=staff_id, period_from=str(TODAY.replace(day=1)), period_to=str(TODAY)
+    )
+
+
+def test_bucket_fill_pays_the_loader_driver_one_trip_per_trolley(world):
+    op = operator(world)
+    world.c.patch(f"/api/v1/masters/staff/{world.driver['id']}", json={"trip_rate": "200"}, headers=world.h)
+    purchase(world, "10", "2000")
+
+    d = challan(world, "3", driver_id=world.driver["id"], **bucket(world, op))
+    assert d["loading"] == "bucket" and d["loader_trips"] == 3 and d["loader_pay"] == "300.00"
+    assert d["trips"] == 3 and d["trip_pay"] == "600.00"  # the tractor driver is paid as before
+
+    k = world.get(f"/reports/staff-khata/{op['id']}")["meta"]
+    assert k["trips"] == 3 and D(k["trip_earned"]) == 300 and D(k["trip_balance"]) == 300
+    pv = preview(world, op["id"])
+    assert pv["trips"] == 3 and pv["trip_pay"] == "300.00" and pv["gross"] == "20000.00"
+    assert D(world.get(f"/reports/staff-khata/{world.driver['id']}")["meta"]["trip_earned"]) == 600
+
+    rows = {r["vehicle"]: r for r in world.get("/reports/vehicle-pnl")["rows"]}
+    assert rows["Loader-1"]["trips"] == 3 and D(rows["Loader-1"]["salary"]) == 300
+    assert rows["Tractor-1"]["trips"] == 3 and D(rows["Tractor-1"]["salary"]) == 600
+    assert_books_balance(world)
+
+
+def test_half_trolleys_and_a_typed_amount(world):
+    op = operator(world)
+    purchase(world, "10", "2000")
+    halves = challan(world, "2", load_size="half", **bucket(world, op))  # two half trolleys: two fills
+    assert halves["loader_trips"] == 2 and halves["loader_pay"] == "200.00"
+    typed = challan(world, "2", **bucket(world, op, loader_pay="150"))
+    assert typed["loader_trips"] == 2 and typed["loader_pay"] == "150.00"
+    none = challan(world, "1", **bucket(world, op, loader_pay="0"))
+    assert none["loader_pay"] == "0.00"
+    # a fill with no pay is not counted as a paid trip, same as a challan with trip pay 0
+    assert world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trips"] == 4
+
+
+def test_hand_fill_and_no_choice_pay_no_loader(world):
+    op = operator(world)
+    purchase(world, "10", "2000")
+    hand = challan(world, "2", loading="hand")
+    assert hand["loading"] == "hand" and hand["loader_trips"] == 0 and hand["loader_pay"] == "0.00"
+    assert hand["loader_driver_id"] is None
+    plain = challan(world, "1")
+    assert plain["loading"] is None and plain["loader_pay"] == "0.00"
+    assert world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trips"] == 0
+
+
+def test_loading_is_checked(world):
+    op = operator(world)
+    purchase(world, "10", "2000")
+    base = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
+            "vehicle_id": world.tractor["id"]}  # fmt: skip
+
+    r = world.post("/deliveries", {**base, "loading": "bucket"}, expect=400)
+    assert r["code"] == "LOADER_DRIVER_REQUIRED"
+    r = world.post("/deliveries", {**base, "loading": "hand", "loader_driver_id": op["id"]}, expect=400)
+    assert r["code"] == "LOADER_NEEDS_BUCKET"
+    r = world.post("/deliveries", {**base, "loader_driver_id": op["id"]}, expect=400)
+    assert r["code"] == "LOADER_NEEDS_BUCKET"
+    r = world.post("/deliveries", {**base, **bucket(world, op, loader_vehicle_id=world.tractor["id"])}, expect=404)
+    assert r["code"] == "NOT_FOUND"
+
+    pickup = {**base, "vehicle_id": None, "local_pickup": True, "loading": "hand"}
+    assert world.post("/deliveries", pickup, expect=400)["code"] == "LOADING_NOT_ALLOWED"
+    world.c.patch(f"/api/v1/masters/materials/{world.rait['id']}", json={"bucket_qty": "0.25"}, headers=world.h)
+    sold_by_bucket = {**base, "vehicle_id": world.loader["id"], "load_unit": "bucket", "loading": "hand"}
+    assert world.post("/deliveries", sold_by_bucket, expect=400)["code"] == "LOADING_NOT_ALLOWED"
+    cement = world.post("/masters/materials", {"name": "Cement", "unit": "bag", "default_sale_rate": "1400"})
+    bags = {**base, "material_id": cement["id"], "qty": "50", "loading": "hand"}
+    assert world.post("/deliveries", bags, expect=400)["code"] == "LOADING_NOT_ALLOWED"
+
+
+def test_order_pays_the_loader_only_when_delivered_and_void_takes_it_back(world):
+    op = operator(world)
+    purchase(world, "10", "2000")
+    order = challan(world, "2", delivered=False, **bucket(world, op))
+    assert order["loader_pay"] == "200.00" and order["journal_id"] is None
+    assert D(world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trip_earned"]) == 0
+
+    world.post(f"/deliveries/{order['id']}/deliver", {}, expect=200)
+    assert D(world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trip_earned"]) == 200
+
+    # owner switches it to a hand fill: the loader's trips go away
+    body = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "2",
+            "vehicle_id": world.tractor["id"], "loading": "hand", "edit_reason": "filled by labour"}  # fmt: skip
+    r = world.c.put(f"/api/v1/deliveries/{order['id']}", json=body, headers=world.h)
+    assert r.status_code == 200 and r.json()["loader_pay"] == "0.00"
+    assert D(world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trip_balance"]) == 0
+
+    d = challan(world, "3", **bucket(world, op))
+    assert D(world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trip_balance"]) == 300
+    world.post(f"/deliveries/{d['id']}/void", {"reason": "wrong customer"}, expect=200)
+    assert D(world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trip_balance"]) == 0
+    assert_books_balance(world)
+
+
+def test_challan_register_shows_who_filled_it(world):
+    op = operator(world)
+    purchase(world, "10", "2000")
+    challan(world, "1", **bucket(world, op))
+    challan(world, "1", loading="hand")
+    r = world.c.get("/api/v1/deliveries/export", params={"format": "csv"}, headers=world.h)
+    assert r.status_code == 200
+    lines = r.text.splitlines()
+    assert "Filled by" in lines[0] and "Loader driver" in lines[0]
+    assert "Bucket,Gulzar" in lines[1] and "Hand," in lines[2]

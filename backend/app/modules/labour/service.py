@@ -137,19 +137,26 @@ def preview(db: Session, staff_id: int, period_from: dt.date, period_to: dt.date
     days = q3(sum((DAY_FACTOR[a.status] for a in rows), ZERO))
     absent_days = q3(sum((1 - DAY_FACTOR[a.status] for a in rows), ZERO))
     # A document can be several trips (2 trolleys = 2 trips), saved on it as `trips`.
+    # A bucket-filled trolley is also a trip for the loader's driver.
     trip_docs = [
-        (Delivery, Delivery.trips, [Delivery.driver_id == staff_id, Delivery.delivered.is_(True)]),
-        (Purchase, Purchase.trips, [Purchase.driver_id == staff_id, Purchase.transport_by == "own"]),
-        (Rental, Rental.trips, [Rental.operator_id == staff_id]),
+        (Delivery, Delivery.trips, Delivery.trip_pay, [Delivery.driver_id == staff_id, Delivery.delivered.is_(True)]),
+        (
+            Delivery,
+            Delivery.loader_trips,
+            Delivery.loader_pay,
+            [Delivery.loader_driver_id == staff_id, Delivery.delivered.is_(True)],
+        ),
+        (Purchase, Purchase.trips, Purchase.trip_pay, [Purchase.driver_id == staff_id, Purchase.transport_by == "own"]),
+        (Rental, Rental.trips, Rental.trip_pay, [Rental.operator_id == staff_id]),
     ]
     trips = unpaid_trips = 0
     trip_pay = ZERO
-    for model, per_doc, where in trip_docs:
+    for model, per_doc, pay, where in trip_docs:
         count, unpaid, paid = db.execute(
             select(
                 func.coalesce(func.sum(per_doc), 0),
-                func.coalesce(func.sum(case((model.trip_pay == 0, per_doc), else_=0)), 0),
-                func.coalesce(func.sum(model.trip_pay), 0),
+                func.coalesce(func.sum(case((pay == 0, per_doc), else_=0)), 0),
+                func.coalesce(func.sum(pay), 0),
             ).where(*where, model.status == "active", model.date >= period_from, model.date <= period_to)
         ).one()
         trips += count

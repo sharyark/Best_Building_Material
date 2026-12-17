@@ -15,8 +15,8 @@ from app.core.money import money
 from app.core.money import qty as q3
 from app.core.pagination import ListParams, apply_sort, paginate
 from app.modules.common import ensure_active, find_by_client_ref, mark_edited, mark_void
-from app.modules.deliveries.models import Delivery
-from app.modules.deliveries.schemas import DeliveryIn
+from app.modules.deliveries.models import Delivery, DeliveryItem
+from app.modules.deliveries.schemas import DeliveryIn, DeliveryItemIn
 from app.modules.masters import service as masters
 from app.modules.masters.models import Material, Party, Site, Staff, Vehicle
 from app.modules.payments import service as payments
@@ -30,13 +30,16 @@ TRIP_LOADS = {"trolley", "dumper", "bucket"}
 LOAD_UNITS = {"trolley", "dumper", "bucket"}
 
 
-def _validate(db: Session, data: DeliveryIn, saved: Delivery | None = None) -> tuple[Party, Material, Material | None]:
+def _validate(
+    db: Session, data: DeliveryIn, saved: Delivery | None = None
+) -> tuple[Party, Material, list[tuple[DeliveryItemIn, Material]]]:
     if data.local_pickup and (
         data.vehicle_id is not None
         or data.driver_id is not None
         or data.trip_pay
         or data.freight_amount
         or data.load_unit
+        or any(i.load_unit for i in data.items)
         or data.load_size != "full"
     ):
         raise DomainError("Local pickup requires material quantities without transport.", code="PICKUP_WITH_TRANSPORT")
@@ -51,15 +54,7 @@ def _validate(db: Session, data: DeliveryIn, saved: Delivery | None = None) -> t
             f"A half load only applies to trolley, dumper or bucket loads, not {material.unit}.",
             code="HALF_NOT_ALLOWED",
         )
-    extra = None
-    if data.extra_material_id is not None:
-        if not data.extra_qty:
-            raise DomainError("Enter the quantity of the second material.", code="EXTRA_QTY_REQUIRED")
-        if data.extra_material_id == data.material_id:
-            raise DomainError("The second material must be different from the main one.", code="EXTRA_SAME_MATERIAL")
-        extra = db.get(Material, data.extra_material_id)
-        if extra is None:
-            raise NotFound("Second material not found")
+    items = _validate_items(db, data, material)
     if data.site_id:
         site = db.get(Site, data.site_id)
         if site is None or site.party_id != data.customer_id:
@@ -70,15 +65,79 @@ def _validate(db: Session, data: DeliveryIn, saved: Delivery | None = None) -> t
         raise NotFound("Driver not found")
     if saved is None or (saved.vehicle_id, saved.driver_id) != (data.vehicle_id, data.driver_id):
         masters.ensure_driver_allowed(db, data.vehicle_id, data.driver_id, data.date)
-    return customer, material, extra
+    _validate_loading(db, data, material, saved)
+    return customer, material, items
+
+
+def _validate_items(db: Session, data: DeliveryIn, material: Material) -> list[tuple[DeliveryItemIn, Material]]:
+    """Other materials on the trip: at most one other half (of a half load), then anything added on top."""
+    seen = {material.id}
+    items = []
+    for item in data.items:
+        m = db.get(Material, item.material_id)
+        if m is None:
+            raise NotFound("Second material not found")
+        if m.id in seen:
+            raise DomainError(f"{m.name} is already on this challan.", code="EXTRA_SAME_MATERIAL")
+        seen.add(m.id)
+        if item.kind == "half":
+            if data.load_size != "half" or (data.load_unit or material.unit) not in LOAD_UNITS:
+                raise DomainError("The other half needs a half load.", code="OTHER_HALF_NOT_ALLOWED")
+            if m.unit not in LOAD_UNITS:
+                raise DomainError(
+                    f"{m.name} is counted in {m.unit}s and cannot fill half a load.", code="OTHER_HALF_NOT_ALLOWED"
+                )
+            if any(i.kind == "half" for i, _ in items):
+                raise DomainError("A half load has only one other half.", code="OTHER_HALF_NOT_ALLOWED")
+        else:
+            if not item.qty:
+                raise DomainError(f"Enter the quantity of {m.name}.", code="EXTRA_QTY_REQUIRED")
+            if item.load_unit and m.unit not in LOAD_UNITS:
+                raise DomainError(
+                    f"{m.name} is counted in {m.unit}s, not in {item.load_unit} loads.", code="EXTRA_LOAD_NOT_ALLOWED"
+                )
+        items.append((item, m))
+    return items
+
+
+def _validate_loading(db: Session, data: DeliveryIn, material: Material, saved: Delivery | None) -> None:
+    loader_given = data.loader_vehicle_id is not None or data.loader_driver_id is not None or data.loader_pay
+    if data.loading is None:
+        if loader_given:
+            raise DomainError("Choose bucket fill to record the loader and its driver.", code="LOADER_NEEDS_BUCKET")
+        return
+    if data.local_pickup or data.load_unit or material.unit not in TRIP_LOADS:
+        raise DomainError(
+            "Bucket or hand fill applies only to trolley loads of loose material.", code="LOADING_NOT_ALLOWED"
+        )
+    if data.loading == "hand":
+        if loader_given:
+            raise DomainError("A hand-filled trolley has no loader or loader driver.", code="LOADER_NEEDS_BUCKET")
+        return
+    if data.loader_driver_id is None:
+        raise DomainError("Pick the loader driver who filled the trolley.", code="LOADER_DRIVER_REQUIRED")
+    if data.loader_vehicle_id is not None:
+        loader = db.get(Vehicle, data.loader_vehicle_id)
+        if loader is None or loader.type != "loader":
+            raise NotFound("Loader not found")
+    if not db.get(Staff, data.loader_driver_id):
+        raise NotFound("Loader driver not found")
+    pair = (data.loader_vehicle_id, data.loader_driver_id)
+    if saved is None or (saved.loader_vehicle_id, saved.loader_driver_id) != pair:
+        masters.ensure_driver_allowed(db, *pair, data.date)
 
 
 def trips_of(data: DeliveryIn, material: Material) -> int:
-    """2 trolleys / dumpers / buckets of sand = 2 trips (a half load is still one); bags or pieces = 1 trip."""
+    """2 trolleys / dumpers / buckets of sand = 2 trips (a half load is still one). Bags or pieces: as many as
+    the munshi says, else as many as their per-trip size needs (2000 blocks at 1000 a trip = 2), else one."""
     if data.local_pickup:
         return 0
     if (data.load_unit or material.unit) in TRIP_LOADS:
         return max(1, math.ceil(data.qty))
+    if data.trips:
+        return data.trips
+    if material.per_trip:
+        return max(1, math.ceil(data.qty / material.per_trip))
     return 1
 
 
@@ -88,7 +147,12 @@ def _ensure_not_invoiced(delivery: Delivery) -> None:
 
 
 def _apply(
-    db: Session, d: Delivery, data: DeliveryIn, customer: Party, material: Material, extra: Material | None
+    db: Session,
+    d: Delivery,
+    data: DeliveryIn,
+    customer: Party,
+    material: Material,
+    items: list[tuple[DeliveryItemIn, Material]],
 ) -> None:
     """Copy the form onto the challan. Nothing is posted here: see `_post`."""
     rate = data.sale_rate or masters.lookup_sale_rate(db, customer.id, material.id, data.date, data.load_unit).rate
@@ -105,31 +169,42 @@ def _apply(
     d.sale_rate = rate
     if data.discount_per_unit > rate:
         raise DomainError("Discount exceeds the material rate.", code="DISCOUNT_EXCEEDS_RATE")
-    if data.extra_discount_per_unit and extra is None:
-        raise DomainError("Select a second material for its discount.", code="EXTRA_MATERIAL_REQUIRED")
     d.discount_per_unit = data.discount_per_unit
-    d.extra_discount_per_unit = data.extra_discount_per_unit
     d.sale_amount = money(qty * (rate - d.discount_per_unit))
     d.freight_amount = data.freight_amount
     d.vehicle_id = data.vehicle_id
     d.driver_id = data.driver_id
     d.trips = trips_of(data, material)
     d.trip_pay, _ = masters.trip_pay_for(db, data.driver_id, data.trip_pay, d.trips)
+    d.loading = data.loading
+    bucket = data.loading == "bucket"
+    d.loader_vehicle_id = data.loader_vehicle_id if bucket else None
+    d.loader_driver_id = data.loader_driver_id if bucket else None
+    # The loader fills each trolley once, so it makes as many trips as the tractor (a half trolley is still one).
+    d.loader_trips = d.trips if bucket else 0
+    d.loader_pay, _ = masters.trip_pay_for(db, d.loader_driver_id, data.loader_pay, d.loader_trips)
     d.notes = data.notes
-    d.extra_material_id = d.extra_qty = d.extra_unit = d.extra_rate = None
-    d.extra_amount = money(ZERO)
-    if extra is not None and data.extra_qty:
-        extra_rate = data.extra_rate or masters.lookup_sale_rate(db, customer.id, extra.id, data.date).rate
-        d.extra_material_id = extra.id
-        d.extra_qty = data.extra_qty
-        d.extra_unit = extra.unit
-        d.extra_rate = extra_rate
-        if d.extra_discount_per_unit > extra_rate:
-            raise DomainError("Discount exceeds the second material rate.", code="DISCOUNT_EXCEEDS_RATE")
-        d.extra_amount = money(data.extra_qty * (extra_rate - d.extra_discount_per_unit))
+    d.items = [_item(db, d, customer, item, m, pos, data) for pos, (item, m) in enumerate(items)]
+    d.extra_amount = money(sum((i.amount for i in d.items), ZERO))
     # Cost is only known when the material actually leaves the yard (at the average cost of that moment).
     d.cost_rate = d.cost_amount = d.extra_cost_amount = money(ZERO)
     db.flush()
+
+
+def _item(
+    db: Session, d: Delivery, customer: Party, item: DeliveryItemIn, m: Material, pos: int, data: DeliveryIn
+) -> DeliveryItem:
+    """The other half takes the main material's load and quantity; anything added on top has its own."""
+    load_unit = data.load_unit if item.kind == "half" else item.load_unit
+    qty = d.qty if item.kind == "half" else item.qty
+    rate = item.rate or masters.lookup_sale_rate(db, customer.id, m.id, data.date, load_unit).rate
+    if item.discount_per_unit > rate:
+        raise DomainError(f"Discount exceeds the {m.name} rate.", code="DISCOUNT_EXCEEDS_RATE")
+    return DeliveryItem(
+        position=pos, kind=item.kind, material_id=m.id, qty=qty, unit=load_unit or m.unit, load_unit=load_unit,
+        stock_qty=q3(qty * masters.load_factor(m, load_unit)), rate=rate, discount_per_unit=item.discount_per_unit,
+        amount=money(qty * (rate - item.discount_per_unit)), cost_amount=money(ZERO),
+    )  # fmt: skip
 
 
 def _post(db: Session, d: Delivery, allow_negative: bool) -> None:
@@ -142,17 +217,20 @@ def _post(db: Session, d: Delivery, allow_negative: bool) -> None:
     )  # fmt: skip
     title = "Local pickup" if d.local_pickup else "Challan"
     narration = f"{title} {d.challan_no}: {d.qty} {d.unit} {material.name}"
-    if d.extra_material_id and d.extra_qty:
-        extra = db.get(Material, d.extra_material_id)
-        _, _, d.extra_cost_amount = stock.issue(
-            db, date=d.date, material_id=d.extra_material_id, qty=d.extra_qty, source_type="delivery",
+    for item in d.items:
+        _, _, item.cost_amount = stock.issue(
+            db, date=d.date, material_id=item.material_id, qty=item.stock_qty, source_type="delivery",
             source_id=d.id, allow_negative=allow_negative,
         )  # fmt: skip
-        narration += f" + {d.extra_qty} {extra.unit} {extra.name}"
-    if d.discount_per_unit or d.extra_discount_per_unit:
-        gross = money(d.qty * d.sale_rate) + money((d.extra_qty or ZERO) * (d.extra_rate or ZERO))
+        narration += f" + {item.qty} {item.unit} {db.get(Material, item.material_id).name}"
+    d.extra_cost_amount = money(sum((i.cost_amount for i in d.items), ZERO))
+    if d.discount_per_unit or any(i.discount_per_unit for i in d.items):
+        gross = money(d.qty * d.sale_rate) + sum((money(i.qty * i.rate) for i in d.items), ZERO)
         narration += f" (discount {gross - d.sale_amount - d.extra_amount})"
     driver = db.get(Staff, d.driver_id) if d.driver_id else None
+    loader_driver = db.get(Staff, d.loader_driver_id) if d.loader_driver_id else None
+    if loader_driver:
+        narration += f" (bucket fill: {loader_driver.name})"
     entry = post(
         db,
         date=d.date,
@@ -162,7 +240,10 @@ def _post(db: Session, d: Delivery, allow_negative: bool) -> None:
         lines=rules.delivery(
             Chart(db), customer.account_id, sale=d.sale_amount + d.extra_amount, freight=d.freight_amount,
             cost=d.cost_amount + d.extra_cost_amount, vehicle_id=d.vehicle_id,
-        ) + rules.trip_pay(Chart(db), driver.account_id if driver else None, d.trip_pay, d.vehicle_id),
+        ) + rules.trip_pay(Chart(db), driver.account_id if driver else None, d.trip_pay, d.vehicle_id)
+        + rules.trip_pay(
+            Chart(db), loader_driver.account_id if loader_driver else None, d.loader_pay, d.loader_vehicle_id
+        ),
     )  # fmt: skip
     d.journal_id = entry.id
 
@@ -185,7 +266,7 @@ def _mark_delivered(db: Session, d: Delivery) -> None:
 def create(db: Session, data: DeliveryIn) -> tuple[Delivery, bool]:
     if existing := find_by_client_ref(db, Delivery, data.client_ref):
         return existing, False
-    customer, material, extra = _validate(db, data)
+    customer, material, items = _validate(db, data)
     ensure_period_open(db, data.date)
     d = Delivery(
         challan_no=next_doc_no(db, "challan", data.date), client_ref=data.client_ref,
@@ -194,7 +275,7 @@ def create(db: Session, data: DeliveryIn) -> tuple[Delivery, bool]:
     )  # fmt: skip
     db.add(d)
     db.flush()
-    _apply(db, d, data, customer, material, extra)
+    _apply(db, d, data, customer, material, items)
     if data.delivered:
         _mark_delivered(db, d)
         _post(db, d, data.allow_negative_stock)
@@ -234,10 +315,10 @@ def update(db: Session, delivery_id: int, data: DeliveryIn, *, can_edit_delivere
     _ensure_not_invoiced(d)
     if d.local_pickup and "local_pickup" not in data.model_fields_set:
         data = data.model_copy(update={"local_pickup": True})
-    customer, material, extra = _validate(db, data, d)
+    customer, material, items = _validate(db, data, d)
     ensure_period_open(db, d.date, data.date)
     _undo(db, d)
-    _apply(db, d, data, customer, material, extra)
+    _apply(db, d, data, customer, material, items)
     if data.delivered:
         if not d.delivered:
             _mark_delivered(db, d)

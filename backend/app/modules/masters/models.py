@@ -53,6 +53,9 @@ class Material(Base, TimestampMixin):
     dumper_rate: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
     bucket_qty: Mapped[Decimal | None] = mapped_column(Qty, nullable=True)
     bucket_rate: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    # Bags / pieces: how many one trip carries (e.g. 1000 blocks), so a challan of 2000 counts 2 driver trips.
+    # Unset = one trip per challan. The munshi can still change the count on the challan.
+    per_trip: Mapped[Decimal | None] = mapped_column(Qty, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 

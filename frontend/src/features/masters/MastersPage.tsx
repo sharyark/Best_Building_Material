@@ -81,6 +81,7 @@ function Materials() {
     { title: 'Default purchase rate', dataIndex: 'default_purchase_rate', align: 'right', render: (v) => <Money value={v} /> },
     { title: '1 dumper', render: (_, m) => (m.dumper_qty ? `${formatQty(m.dumper_qty)} ${m.unit}` : '') },
     { title: '1 bucket', render: (_, m) => (m.bucket_qty ? `${formatQty(m.bucket_qty)} ${m.unit}` : '') },
+    { title: '1 trip carries', render: (_, m) => (m.per_trip ? `${formatQty(m.per_trip)} ${m.unit}` : '') },
   ]
   const fields: FieldSpec[] = [
     { name: 'name', label: 'Name', kind: 'text', required: true },
@@ -93,6 +94,7 @@ function Materials() {
     { name: 'dumper_rate', label: 'Sale rate per full dumper', kind: 'money', hint: 'Leave empty to use the unit rate x dumper size.' },
     { name: 'bucket_qty', label: 'One loader bucket holds (in this unit)', kind: 'qty', hint: 'e.g. 0.25 trolley. Leave empty if not sold by bucket.' },
     { name: 'bucket_rate', label: 'Sale rate per bucket', kind: 'money', hint: 'Leave empty to use the unit rate x bucket size.' },
+    { name: 'per_trip', label: 'One trip carries (bags / pieces)', kind: 'qty', hint: 'For blocks, cement: e.g. 1000 blocks or 100 bags. A challan of 2000 blocks then counts 2 driver trips. Leave empty for one trip per challan.' },
   ]
   return <CrudTable<Material & Record<string, unknown>> endpoint="/masters/materials" entityName="Material" columns={columns as never} fields={fields} defaults={{ unit: 'trolley', default_sale_rate: '0', default_purchase_rate: '0' }} />
 }

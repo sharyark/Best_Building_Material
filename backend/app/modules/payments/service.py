@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.accounting import rules
@@ -28,6 +28,32 @@ def _trip_part(data: PaymentIn):
     return money(data.trip_amount)
 
 
+def _head(db: Session, data: PaymentIn) -> str | None:
+    if data.purpose != "local":
+        if data.head:
+            raise DomainError("A head (mad) is only noted on local cash given to a customer.", code="HEAD_ONLY_LOCAL")
+        return None
+    party = db.get(Party, data.party_id)
+    if party is not None and party.type == "supplier":
+        raise DomainError("Local cash is given to a customer, not to a supplier.", code="LOCAL_CASH_CUSTOMER_ONLY")
+    if not data.head:
+        raise DomainError("Write what the money was for (the mad), e.g. Cash given or Steel.", code="HEAD_REQUIRED")
+    return data.head
+
+
+def heads_used(db: Session) -> list[str]:
+    """Heads noted on local cash before, most used first, so the munshi picks the same wording again."""
+    return list(
+        db.scalars(
+            select(Payment.head)
+            .where(Payment.purpose == "local", Payment.head.is_not(None), Payment.status == "active")
+            .group_by(Payment.head)
+            .order_by(func.count().desc(), Payment.head)
+            .limit(50)
+        )
+    )
+
+
 def _counterparty(db: Session, data: PaymentIn) -> tuple[int, str]:
     """Returns (ledger account id, display name) of the party or staff member."""
     if data.party_id:
@@ -53,6 +79,7 @@ def _apply(db: Session, p: Payment, data: PaymentIn) -> None:
     p.money_account_id = data.money_account_id
     p.mode = data.mode
     p.purpose = data.purpose
+    p.head = _head(db, data)
     p.ref_no = data.ref_no
     p.amount = data.amount
     p.trip_amount = _trip_part(data)
@@ -63,6 +90,8 @@ def _apply(db: Session, p: Payment, data: PaymentIn) -> None:
     what = PURPOSE_LABEL.get(data.purpose)
     if data.purpose == "sal_trip":
         what = f"salary {data.amount - p.trip_amount:,.2f} + trip money {p.trip_amount:,.2f}"
+    if data.purpose == "local":
+        what = f"local cash: {p.head}" + (f" ({p.notes})" if p.notes else "")
     entry = post(
         db,
         date=data.date,
@@ -90,9 +119,17 @@ def create(db: Session, data: PaymentIn) -> tuple[Payment, bool]:
     return p, True
 
 
+def _ensure_not_billed(p: Payment) -> None:
+    if p.invoice_id:
+        raise Conflict(
+            f"{p.voucher_no} is on a bill. Take it off the bill (edit or void the bill) first.", code="ON_INVOICE"
+        )
+
+
 def update(db: Session, payment_id: int, data: PaymentIn) -> Payment:
     p = get_or_404(db, Payment, payment_id, "Payment")
     ensure_active(p)
+    _ensure_not_billed(p)
     # Before any other check, so a missing reason is the first thing the munshi is told.
     mark_edited(db, p, data.edit_reason)
     if data.direction != p.direction:
@@ -106,6 +143,7 @@ def update(db: Session, payment_id: int, data: PaymentIn) -> Payment:
 def void(db: Session, payment_id: int, reason: str, user_id: int | None) -> Payment:
     p = get_or_404(db, Payment, payment_id, "Payment")
     ensure_active(p)
+    _ensure_not_billed(p)
     ensure_period_open(db, p.date)
     reverse(db, p.journal_id, reason=reason)
     mark_void(p, reason, user_id)
@@ -120,6 +158,7 @@ def list_payments(
     party_id: int | None,
     staff_id: int | None,
     status: str | None,
+    purpose: str | None = None,
 ):
     stmt = select(Payment)
     if params.date_from:
@@ -131,11 +170,12 @@ def list_payments(
         (Payment.party_id, party_id),
         (Payment.staff_id, staff_id),
         (Payment.status, status),
+        (Payment.purpose, purpose),
     ):
         if value:
             stmt = stmt.where(column == value)
     if params.q:
         like = f"%{params.q}%"
-        stmt = stmt.where(Payment.voucher_no.ilike(like) | Payment.ref_no.ilike(like))
+        stmt = stmt.where(Payment.voucher_no.ilike(like) | Payment.ref_no.ilike(like) | Payment.head.ilike(like))
     stmt = apply_sort(stmt, Payment, params.sort, [Payment.date.desc(), Payment.id.desc()])
     return paginate(db, stmt, params)

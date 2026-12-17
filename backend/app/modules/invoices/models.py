@@ -22,7 +22,12 @@ class Invoice(Base, TimestampMixin, TxnMixin):
     subtotal: Mapped[Decimal] = mapped_column(Money)
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)
     tax_amount: Mapped[Decimal] = mapped_column(Money, default=0)
-    total: Mapped[Decimal] = mapped_column(Money)
+    total: Mapped[Decimal] = mapped_column(Money)  # this bill's charges after discount and tax
+    # The customer's khata before `period_from`, when the bill shows it (None = left off the bill).
+    previous_balance: Mapped[Decimal | None] = mapped_column(Money, nullable=True)
+    # Receipts picked onto the bill as already paid; balance_due = previous_balance + total - paid_amount.
+    paid_amount: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    balance_due: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
     is_tax_invoice: Mapped[bool] = mapped_column(Boolean, default=False)
     journal_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("journal_entries.id"), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

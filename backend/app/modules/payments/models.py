@@ -19,12 +19,17 @@ class Payment(Base, TimestampMixin, TxnMixin):
     staff_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("staff.id"), nullable=True)
     money_account_id: Mapped[int] = mapped_column(BigIntFK, ForeignKey("money_accounts.id"))
     mode: Mapped[str] = mapped_column(String(10))  # cash | bank | cheque | online
-    purpose: Mapped[str] = mapped_column(String(10), default="general")  # general | advance | salary | trip | sal_trip
+    # general | advance | salary | trip | sal_trip | local
+    purpose: Mapped[str] = mapped_column(String(10), default="general")
+    # 'local' only: what the cash given to a customer was for (the "mad"), e.g. "Cash given", "Steel".
+    head: Mapped[str | None] = mapped_column(String(60), nullable=True)
     ref_no: Mapped[str | None] = mapped_column(String(60), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Money)
     # Only for 'sal_trip' (salary and trip money paid together): the trip money part; the rest is salary.
     trip_amount: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
     journal_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("journal_entries.id"), nullable=True)
+    # The bill this payment is shown on: a receipt as already paid, or local cash as a charge.
+    invoice_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("invoices.id"), nullable=True, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (

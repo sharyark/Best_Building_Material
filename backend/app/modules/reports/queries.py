@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.core.db import ZERO
 from app.core.errors import DomainError, NotFound
 from app.core.money import money, qty
-from app.modules.deliveries.models import Delivery
+from app.modules.deliveries.models import Delivery, DeliveryItem
 from app.modules.expenses.models import Expense
 from app.modules.invoices.models import Invoice
 from app.modules.labour.models import Attendance, WageSettlement
@@ -22,7 +22,7 @@ from app.modules.masters.models import Material, MoneyAccount, Party, Site, Staf
 from app.modules.payments.models import Payment
 from app.modules.purchases.models import Purchase, PurchaseLine
 from app.modules.rentals.models import Rental
-from app.modules.reports.table import Col, ReportTable
+from app.modules.reports.table import Col, ReportTable, fmt_money, fmt_qty
 from app.modules.stock.models import StockItem, StockMove
 
 SOURCE_LABEL = {
@@ -270,14 +270,22 @@ def trip_money(db: Session, staff: Staff, date_from: dt.date, date_to: dt.date) 
         return Decimal(db.scalar(q.where(Payment.date >= since) if since else q) or 0)
 
     trips = 0
-    for model, who, extra in (
-        (Delivery, Delivery.driver_id, [Delivery.delivered.is_(True)]),
-        (Purchase, Purchase.driver_id, [Purchase.transport_by == "own"]),
-        (Rental, Rental.operator_id, []),
+    for model, who, count, pay, extra in (
+        (Delivery, Delivery.driver_id, Delivery.trips, Delivery.trip_pay, [Delivery.delivered.is_(True)]),
+        # trolleys this person filled with a loader's bucket
+        (
+            Delivery,
+            Delivery.loader_driver_id,
+            Delivery.loader_trips,
+            Delivery.loader_pay,
+            [Delivery.delivered.is_(True)],
+        ),
+        (Purchase, Purchase.driver_id, Purchase.trips, Purchase.trip_pay, [Purchase.transport_by == "own"]),
+        (Rental, Rental.operator_id, Rental.trips, Rental.trip_pay, []),
     ):
         trips += db.scalar(
-            select(func.coalesce(func.sum(model.trips), 0)).where(
-                who == staff.id, model.status == "active", model.trip_pay > 0,
+            select(func.coalesce(func.sum(count), 0)).where(
+                who == staff.id, model.status == "active", pay > 0,
                 model.date >= date_from, model.date <= date_to, *extra,
             )
         ) or 0  # fmt: skip
@@ -462,14 +470,24 @@ def vehicle_pnl(db: Session, date_from: dt.date, date_to: dt.date) -> ReportTabl
         .group_by(JournalLine.vehicle_id, Account.code)
     ):
         by_vehicle[vehicle_id][code] += Decimal(net)
-    trips = dict(
-        db.execute(
-            select(Delivery.vehicle_id, func.sum(Delivery.trips)).where(
-                Delivery.status == "active", Delivery.delivered.is_(True), Delivery.vehicle_id.is_not(None),
-                Delivery.date >= date_from, Delivery.date <= date_to,
-            ).group_by(Delivery.vehicle_id)
-        ).all()
-    )  # fmt: skip
+    trips: dict[int, int] = defaultdict(int)
+    # a loader's trips are the trolleys it filled
+    for vehicle_col, count_col in (
+        (Delivery.vehicle_id, Delivery.trips),
+        (Delivery.loader_vehicle_id, Delivery.loader_trips),
+    ):
+        for vid, n in db.execute(
+            select(vehicle_col, func.sum(count_col))
+            .where(
+                Delivery.status == "active",
+                Delivery.delivered.is_(True),
+                vehicle_col.is_not(None),
+                Delivery.date >= date_from,
+                Delivery.date <= date_to,
+            )
+            .group_by(vehicle_col)
+        ):
+            trips[vid] += n or 0
     rentals = dict(
         db.execute(
             select(Rental.vehicle_id, func.count()).where(
@@ -592,14 +610,13 @@ def material_margin(db: Session, date_from: dt.date, date_to: dt.date) -> Report
     )
     for cols in (
         (Delivery.material_id, Delivery.stock_qty, Delivery.sale_amount, Delivery.cost_amount),
-        (Delivery.extra_material_id, Delivery.extra_qty, Delivery.extra_amount, Delivery.extra_cost_amount),
+        (DeliveryItem.material_id, DeliveryItem.stock_qty, DeliveryItem.amount, DeliveryItem.cost_amount),
     ):
         mid_col, q_col, sale_col, cost_col = cols
-        for mid, q, sale, cost in db.execute(
-            select(mid_col, func.sum(q_col), func.sum(sale_col), func.sum(cost_col))
-            .where(*active, mid_col.is_not(None))
-            .group_by(mid_col)
-        ):
+        stmt = select(mid_col, func.sum(q_col), func.sum(sale_col), func.sum(cost_col))
+        if mid_col is DeliveryItem.material_id:
+            stmt = stmt.join(Delivery, Delivery.id == DeliveryItem.delivery_id)
+        for mid, q, sale, cost in db.execute(stmt.where(*active).group_by(mid_col)):
             acc = sold.setdefault(mid, [ZERO, ZERO, ZERO])
             for i, v in enumerate((q, sale, cost)):
                 acc[i] += Decimal(v or 0)
@@ -956,12 +973,16 @@ def dashboard(db: Session, *, with_profit: bool = False, on: dt.date | None = No
 
     # Every vehicle, with today's challan + rental count, so idle ones are visible too.
     trips_today_by_vehicle: dict[int, int] = defaultdict(int)
-    for vid, n in db.execute(
-        select(Delivery.vehicle_id, func.sum(Delivery.trips))
-        .where(active, Delivery.date == today, Delivery.vehicle_id.is_not(None))
-        .group_by(Delivery.vehicle_id)
+    for vehicle_col, count_col in (
+        (Delivery.vehicle_id, Delivery.trips),
+        (Delivery.loader_vehicle_id, Delivery.loader_trips),
     ):
-        trips_today_by_vehicle[vid] += n
+        for vid, n in db.execute(
+            select(vehicle_col, func.sum(count_col))
+            .where(active, Delivery.date == today, vehicle_col.is_not(None))
+            .group_by(vehicle_col)
+        ):
+            trips_today_by_vehicle[vid] += n or 0
     for vid, n in db.execute(
         select(Rental.vehicle_id, func.count())
         .where(Rental.status == "active", Rental.date == today)
@@ -1117,9 +1138,11 @@ def challan_register(
 
     party = _names(db, Party, {d.customer_id for d in deliveries})
     site = _names(db, Site, {d.site_id for d in deliveries})
-    material = _names(db, Material, {d.material_id for d in deliveries} | {d.extra_material_id for d in deliveries})
+    material = _names(
+        db, Material, {d.material_id for d in deliveries} | {i.material_id for d in deliveries for i in d.items}
+    )
     vehicle = _names(db, Vehicle, {d.vehicle_id for d in deliveries})
-    staff = _names(db, Staff, {d.driver_id for d in deliveries})
+    staff = _names(db, Staff, {d.driver_id for d in deliveries} | {d.loader_driver_id for d in deliveries})
     receipt_ids = {d.receipt_id for d in deliveries} - {None}
     paid = (
         dict(db.execute(select(Payment.id, Payment.amount).where(Payment.id.in_(receipt_ids))).all())
@@ -1142,16 +1165,19 @@ def challan_register(
                 "unit": d.unit,
                 "rate": d.sale_rate,
                 "sale_amount": d.sale_amount,
-                "extra_material": material.get(d.extra_material_id, ""),
-                "extra_qty": d.extra_qty,
-                "extra_unit": d.extra_unit or "",
-                "extra_rate": d.extra_rate,
+                "extra_material": "; ".join(
+                    f"{material.get(i.material_id, '')}{' (other half)' if i.kind == 'half' else ''} "
+                    f"{fmt_qty(i.qty)} {i.unit} @ {fmt_money(i.rate - i.discount_per_unit)}"
+                    for i in d.items
+                ),
                 "extra_amount": d.extra_amount or None,
                 "freight": d.freight_amount,
                 "total": total,
                 "paid_now": paid.get(d.receipt_id),
                 "vehicle": vehicle.get(d.vehicle_id, ""),
                 "driver": staff.get(d.driver_id, ""),
+                "loading": {"bucket": "Bucket", "hand": "Hand"}.get(d.loading or "", ""),
+                "loader_driver": staff.get(d.loader_driver_id, ""),
                 "status": "Void"
                 if d.status == "void"
                 else (("Collected" if d.local_pickup else "Delivered") if d.delivered else "Pending"),
@@ -1178,16 +1204,15 @@ def challan_register(
         Col("unit", "Unit"),
         Col("rate", "Rate", "money"),
         Col("sale_amount", "Material amount", "money"),
-        Col("extra_material", "Extra material"),
-        Col("extra_qty", "Extra qty", "qty"),
-        Col("extra_unit", "Extra unit"),
-        Col("extra_rate", "Extra rate", "money"),
-        Col("extra_amount", "Extra amount", "money"),
+        Col("extra_material", "Other materials"),
+        Col("extra_amount", "Other materials amount", "money"),
         Col("freight", "Freight", "money"),
         Col("total", "Total", "money"),
         Col("paid_now", "Paid on challan", "money"),
         Col("vehicle", "Vehicle"),
         Col("driver", "Driver"),
+        Col("loading", "Filled by"),
+        Col("loader_driver", "Loader driver"),
         Col("status", "Status"),
         Col("void_reason", "Void reason"),
         Col("edited", "Edited"),
