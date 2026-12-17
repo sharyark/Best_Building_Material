@@ -52,9 +52,9 @@ export default function ChallanPage() {
         <>
           {lookups.materialById.get(d.material_id)?.name}
           {d.load_size === 'half' && <Tag style={{ marginLeft: 6 }}>Half</Tag>}
-          {d.extra_material_id && (
-            <Typography.Text type="secondary"> + {formatQty(d.extra_qty)} {d.extra_unit} {lookups.materialById.get(d.extra_material_id)?.name}</Typography.Text>
-          )}
+          {d.items.map((i) => (
+            <Typography.Text key={i.id} type="secondary"> + {i.kind === 'half' ? 'half' : `${formatQty(i.qty)} ${i.unit}`} {lookups.materialById.get(i.material_id)?.name}</Typography.Text>
+          ))}
         </>
       ),
     },

@@ -84,6 +84,7 @@ class MaterialIn(BaseModel):
     dumper_rate: MoneyIn | None = None
     bucket_qty: PositiveQty | None = None
     bucket_rate: MoneyIn | None = None
+    per_trip: PositiveQty | None = None
 
 
 class MaterialUpdate(BaseModel):
@@ -97,6 +98,7 @@ class MaterialUpdate(BaseModel):
     dumper_rate: MoneyIn | None = None
     bucket_qty: PositiveQty | None = None
     bucket_rate: MoneyIn | None = None
+    per_trip: PositiveQty | None = None
     is_active: bool | None = None
 
 
@@ -112,6 +114,7 @@ class MaterialOut(ORM):
     dumper_rate: Decimal | None
     bucket_qty: Decimal | None
     bucket_rate: Decimal | None
+    per_trip: Decimal | None
     is_active: bool
 
 

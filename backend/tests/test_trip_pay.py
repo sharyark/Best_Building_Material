@@ -273,3 +273,47 @@ def test_salary_and_trip_needs_a_sensible_trip_part(world):
 
 def k_rows(w):
     return w.get(f"/reports/staff-khata/{w.driver['id']}")["rows"]
+
+
+def test_bags_and_pieces_count_trips_by_their_per_trip_size(world):
+    driver = world.driver["id"]
+    world.c.patch(f"/api/v1/masters/staff/{driver}", json={"trip_rate": "200"}, headers=world.h)
+    blocks = world.post("/masters/materials", {"name": "Blocks", "unit": "piece", "default_sale_rate": "92",
+                                               "per_trip": "1000"})  # fmt: skip
+    assert D(blocks["per_trip"]) == 1000
+    world.post("/purchases", {"date": str(TODAY), "supplier_id": world.supplier["id"],
+                              "lines": [{"material_id": blocks["id"], "qty": "5000", "rate": "60"}]})  # fmt: skip
+
+    two = challan(world, "2000", driver_id=driver, material_id=blocks["id"])  # 2000 at 1000 a trip
+    assert two["trips"] == 2 and two["trip_pay"] == "400.00"
+    part = challan(world, "1500", driver_id=driver, material_id=blocks["id"])  # a part load is still a trip
+    assert part["trips"] == 2 and part["trip_pay"] == "400.00"
+    typed = challan(world, "500", driver_id=driver, material_id=blocks["id"], trips=3)  # the munshi says 3
+    assert typed["trips"] == 3 and typed["trip_pay"] == "600.00"
+
+    k = khata(world)
+    assert k["trips"] == 7 and D(k["trip_earned"]) == 1400
+    row = next(r for r in world.get("/reports/vehicle-pnl")["rows"] if r["vehicle"] == "Tractor-1")
+    assert row["trips"] == 7
+
+
+def test_typed_trips_apply_only_to_bags_and_pieces(world):
+    driver = world.driver["id"]
+    world.c.patch(f"/api/v1/masters/staff/{driver}", json={"trip_rate": "200"}, headers=world.h)
+    purchase(world, "10", "2000")
+    # trolleys count their own trips: 2 trolleys = 2 trips whatever is sent
+    d = challan(world, "2", driver_id=driver, trips=5)
+    assert d["trips"] == 2
+    cement = world.post("/masters/materials", {"name": "Cement", "unit": "bag", "default_sale_rate": "1400"})
+    world.post("/purchases", {"date": str(TODAY), "supplier_id": world.supplier["id"],
+                              "lines": [{"material_id": cement["id"], "qty": "500", "rate": "1300"}]})  # fmt: skip
+    # no per-trip size set: one trip, unless the munshi says more
+    assert challan(world, "200", driver_id=driver, material_id=cement["id"])["trips"] == 1
+    assert challan(world, "200", driver_id=driver, material_id=cement["id"], trips=2)["trips"] == 2
+    # a local pickup is never a trip
+    pickup = world.post("/deliveries", {"date": str(TODAY), "customer_id": world.customer["id"],
+                                        "material_id": cement["id"], "qty": "10", "local_pickup": True, "trips": 2})  # fmt: skip
+    assert pickup["trips"] == 0
+    r = world.c.post("/api/v1/deliveries", json={"date": str(TODAY), "customer_id": world.customer["id"],
+                     "material_id": cement["id"], "qty": "10", "trips": 0}, headers=world.h)  # fmt: skip
+    assert r.status_code == 422

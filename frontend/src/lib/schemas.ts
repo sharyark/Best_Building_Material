@@ -29,24 +29,32 @@ export const deliverySchema = z.object({
   /** UI only: the material list's choice, a material id or a group (negative) whose type is picked next. */
   material_pick: z.number().int().nullable().optional(),
   material_id: z.number().int().positive().optional(),
-  /** UI only: second material carried on the same trip. */
-  second_material_id: optionalId,
   qty: positiveQty,
   discount_per_unit: optionalMoney,
-  extra_discount_per_unit: optionalMoney,
   sale_rate: positiveMoney,
   freight_amount: moneyField.default('0'),
   vehicle_id: optionalId,
   driver_id: optionalId,
+  /** Bags / pieces: how many trips the vehicle made; filled from the material's per-trip size. */
+  trips: z.string().trim().regex(/^([1-9]\d?|100)?$/, 'Enter 1 to 100 trips').optional().or(z.literal('')),
   /** Driver's pay for this trip; pre-filled from his trip rate. */
   trip_pay: optionalMoney,
+  /** Trolley only, optional: filled by a loader's bucket (its driver earns a trip per trolley) or by hand. */
+  loading: z.enum(['bucket', 'hand']).nullable().optional(),
+  loader_vehicle_id: optionalId,
+  loader_driver_id: optionalId,
+  loader_pay: optionalMoney,
   notes: z.string().max(500).optional().or(z.literal('')),
   load_size: z.enum(['full', 'half']).default('full'),
-  with_second: z.boolean().default(false),
-  /** Half trolley split between two materials: the material of the other half. */
-  other_half_id: optionalId,
-  extra_qty: z.string().optional().or(z.literal('')),
-  extra_rate: z.string().optional().or(z.literal('')),
+  /** Any number of materials added on top (half a trolley of crush, cement bags...). A row with no material is ignored. */
+  extras: z.array(z.object({
+    material_id: optionalId,
+    qty: z.string().optional().or(z.literal('')),
+    rate: z.string().optional().or(z.literal('')),
+    discount: optionalMoney,
+    /** UI only: the munshi typed the rate, so it is not filled in again. */
+    rate_touched: z.boolean().default(false),
+  })).default([]),
   /** How the customer pays for this challan: on the khata, or on the spot in full / in part. */
   pay: z.enum(['credit', 'full', 'part']).default('credit'),
   paid_amount: optionalMoney,
@@ -55,20 +63,19 @@ export const deliverySchema = z.object({
   delivered: z.boolean().default(false),
 }).superRefine((v, ctx) => {
   if (Number(v.discount_per_unit) > Number(v.sale_rate)) ctx.addIssue({ code: 'custom', path: ['discount_per_unit'], message: 'Discount exceeds rate' })
-  if ((v.with_second || v.other_half_id) && Number(v.extra_discount_per_unit) > Number(v.extra_rate)) ctx.addIssue({ code: 'custom', path: ['extra_discount_per_unit'], message: 'Discount exceeds rate' })
   if (!v.material_id) {
     const group = (v.material_pick ?? 0) < 0
     ctx.addIssue({ code: 'custom', path: [group ? 'material_id' : 'material_pick'], message: group ? 'Pick the type' : 'Required' })
   }
+  if (v.loading === 'bucket' && !v.loader_driver_id) ctx.addIssue({ code: 'custom', path: ['loader_driver_id'], message: 'Pick the loader driver' })
   if (v.pay !== 'credit' && !v.money_account_id) ctx.addIssue({ code: 'custom', path: ['money_account_id'], message: 'Pick cash or bank' })
   if (v.pay === 'part' && !(Number(v.paid_amount) > 0)) ctx.addIssue({ code: 'custom', path: ['paid_amount'], message: 'Enter the amount received' })
-  if (v.with_second) {
-    if (!(Number(v.extra_qty) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_qty'], message: 'Enter the second quantity' })
-    if (!(Number(v.extra_rate) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_rate'], message: 'Enter the second rate' })
-  } else if (v.other_half_id) {
-    if (v.other_half_id === v.material_id) ctx.addIssue({ code: 'custom', path: ['other_half_id'], message: 'Pick a different material for the other half' })
-    if (!(Number(v.extra_rate) > 0)) ctx.addIssue({ code: 'custom', path: ['extra_rate'], message: 'Enter the rate' })
-  }
+  v.extras.forEach((row, i) => {
+    if (!row.material_id) return
+    if (!(Number(row.qty) > 0)) ctx.addIssue({ code: 'custom', path: ['extras', i, 'qty'], message: 'Enter the quantity' })
+    if (!(Number(row.rate) > 0)) ctx.addIssue({ code: 'custom', path: ['extras', i, 'rate'], message: 'Enter the rate' })
+    else if (Number(row.discount) > Number(row.rate)) ctx.addIssue({ code: 'custom', path: ['extras', i, 'discount'], message: 'Discount exceeds rate' })
+  })
 })
 export type DeliveryForm = z.infer<typeof deliverySchema>
 
@@ -96,7 +103,9 @@ export const paymentSchema = z
     staff_id: optionalId,
     money_account_id: id,
     mode: z.enum(['cash', 'bank', 'cheque', 'online']),
-    purpose: z.enum(['general', 'advance', 'salary', 'trip', 'sal_trip']),
+    purpose: z.enum(['general', 'advance', 'salary', 'trip', 'sal_trip', 'local']),
+    /** Local cash only: what it was for (the "mad"), e.g. Cash given, Steel. */
+    head: z.string().max(60, 'Keep it under 60 letters').optional().or(z.literal('')),
     ref_no: z.string().max(60).optional().or(z.literal('')),
     amount: positiveMoney,
     /** Salary + trip only: how much of the amount is trip money. */
@@ -105,6 +114,7 @@ export const paymentSchema = z
   })
   .superRefine((v, ctx) => {
     if (v.counterparty === 'party' && !v.party_id) ctx.addIssue({ code: 'custom', path: ['party_id'], message: 'Required' })
+    if (v.purpose === 'local' && !v.head?.trim()) ctx.addIssue({ code: 'custom', path: ['head'], message: 'Write what it was for' })
     if (v.counterparty === 'staff' && !v.staff_id) ctx.addIssue({ code: 'custom', path: ['staff_id'], message: 'Required' })
     if (v.counterparty === 'staff' && v.purpose === 'sal_trip') {
       if (v.trip_amount === '' || v.trip_amount == null) ctx.addIssue({ code: 'custom', path: ['trip_amount'], message: 'Enter the trip money part (0 if none)' })

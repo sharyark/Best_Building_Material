@@ -26,10 +26,11 @@ def uninvoiced(
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
     site_id: int | None = None,
+    invoice_id: int | None = None,
 ):
-    """Challans and rentals not yet on a bill, for the 'pick challans -> generate bill' screen."""
-    deliveries, rentals = service.uninvoiced(db, customer_id, date_from, date_to, site_id)
-    return s.UninvoicedOut(deliveries=deliveries, rentals=rentals)
+    """What can go on a bill (challans, rentals, local cash, receipts) and the khata figures beside it.
+    `invoice_id` (editing a bill) also lists what is already on that bill."""
+    return s.UninvoicedOut(**service.uninvoiced(db, customer_id, date_from, date_to, site_id, invoice_id))
 
 
 @router.get("/{invoice_id}", response_model=s.InvoiceDetailOut, dependencies=[READ])
@@ -45,6 +46,13 @@ def create_invoice(data: s.InvoiceIn, db: DB, response: Response):
     db.commit()
     if not created:
         response.status_code = 200
+    return service.detail(db, invoice)
+
+
+@router.put("/{invoice_id}", response_model=s.InvoiceDetailOut, dependencies=[Depends(require_perm("invoice.update"))])
+def update_invoice(invoice_id: int, data: s.InvoiceIn, db: DB):
+    invoice = service.update(db, invoice_id, data)
+    db.commit()
     return service.detail(db, invoice)
 
 

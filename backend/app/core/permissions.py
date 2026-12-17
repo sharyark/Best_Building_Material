@@ -20,6 +20,7 @@ ACCOUNTANT = {
     "stock.view",
     "stock.count",
     "invoice.create",
+    "invoice.update",  # change what is on a bill (with a reason); voiding stays with the owner
     "dashboard.view",
     "report.khata",
     "report.cashbook",

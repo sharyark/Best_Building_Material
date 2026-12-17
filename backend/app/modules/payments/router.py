@@ -21,11 +21,18 @@ def list_payments(
     party_id: int | None = None,
     staff_id: int | None = None,
     status: str | None = None,
+    purpose: str | None = None,
 ):
     rows, total = service.list_payments(
-        db, params, direction=direction, party_id=party_id, staff_id=staff_id, status=status
+        db, params, direction=direction, party_id=party_id, staff_id=staff_id, status=status, purpose=purpose
     )
     return Page(items=rows, total=total, page=params.page, size=params.size)
+
+
+# Declared before "/{payment_id}" so "heads" is not parsed as an id.
+@router.get("/heads", response_model=list[str], dependencies=[READ])
+def local_cash_heads(db: DB):
+    return service.heads_used(db)
 
 
 @router.get("/{payment_id}", response_model=s.PaymentOut, dependencies=[READ])

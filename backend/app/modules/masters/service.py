@@ -325,10 +325,16 @@ def suggest_driver(db: Session, vehicle_id: int, on: dt.date) -> DriverSuggestio
 
     allowed = [d for d in _free_drivers(db) if d not in absent]
     latest: tuple[dt.datetime, int] | None = None
-    for model, column in ((Delivery, Delivery.driver_id), (Purchase, Purchase.driver_id), (Rental, Rental.operator_id)):
+    # A loader that filled trolleys today was driven by the challan's loader driver.
+    for model, vehicle, column in (
+        (Delivery, Delivery.vehicle_id, Delivery.driver_id),
+        (Delivery, Delivery.loader_vehicle_id, Delivery.loader_driver_id),
+        (Purchase, Purchase.vehicle_id, Purchase.driver_id),
+        (Rental, Rental.vehicle_id, Rental.operator_id),
+    ):
         row = db.execute(
             select(model.updated_at, column)
-            .where(model.vehicle_id == vehicle_id, model.date == on, model.status == "active", column.is_not(None))
+            .where(vehicle == vehicle_id, model.date == on, model.status == "active", column.is_not(None))
             .order_by(model.updated_at.desc())
             .limit(1)
         ).first()

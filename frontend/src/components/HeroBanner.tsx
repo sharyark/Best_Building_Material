@@ -2,7 +2,7 @@ import { Button, Typography } from 'antd'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/app/AuthContext'
 import { formatDate } from '@/lib/date'
-import { BookOutlined, CarOutlined, FileTextOutlined, InboxOutlined, LoginOutlined, LogoutOutlined, PlusOutlined, ShopOutlined, ToolOutlined } from '@ant-design/icons'
+import { BookOutlined, CarOutlined, FileTextOutlined, InboxOutlined, LoginOutlined, LogoutOutlined, PlusOutlined, ShopOutlined, ToolOutlined, WalletOutlined } from '@ant-design/icons'
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -17,6 +17,7 @@ export function HeroBanner({ date, trips, isToday = true }: { date?: string; tri
     ['challan.create', '/challans?pending=1', CarOutlined, 'Pending orders', 'Awaiting delivery or pickup'],
     ['payment.create', '/payments?new=in', LoginOutlined, 'Receive payment', 'Money in'],
     ['payment.create', '/payments?new=out', LogoutOutlined, 'Make payment', 'Money out'],
+    ['payment.create', '/payments?new=local', WalletOutlined, 'Local cash', 'Paid out for a customer'],
     ['report.khata', '/reports/khata', BookOutlined, 'Open khata', 'Customer / supplier'],
     ['expense.create', '/expenses', ToolOutlined, 'Diesel / expense', 'Fuel stock and spending'],
     ['purchase.create', '/purchases?new=1', InboxOutlined, 'New purchase', 'Material for the yard'],

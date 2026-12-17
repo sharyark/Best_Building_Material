@@ -68,6 +68,8 @@ export interface Material {
   dumper_rate: Decimal | null
   bucket_qty: Decimal | null
   bucket_rate: Decimal | null
+  /** Bags / pieces one trip carries (e.g. 1000 blocks); null = one trip per challan. */
+  per_trip: Decimal | null
   is_active: boolean
 }
 export interface RateCard {
@@ -153,7 +155,6 @@ export interface Delivery extends DocBase {
   qty: Decimal
   unit: string
   discount_per_unit: Decimal
-  extra_discount_per_unit: Decimal
   sale_rate: Decimal
   sale_amount: Decimal
   freight_amount: Decimal
@@ -162,22 +163,43 @@ export interface Delivery extends DocBase {
   stock_qty: Decimal
   cost_rate: Decimal
   cost_amount: Decimal
-  extra_material_id: number | null
-  extra_qty: Decimal | null
-  extra_unit: string | null
-  extra_rate: Decimal | null
+  /** Other materials on the trip: the other half of a half load, and anything added on top. */
+  items: DeliveryItem[]
+  /** Totals of `items`. */
   extra_amount: Decimal
   extra_cost_amount: Decimal
   vehicle_id: number | null
   driver_id: number | null
   trips: number
   trip_pay: Decimal
+  /** How the trolley was filled at the yard; a bucket fill pays the loader's driver per trolley. */
+  loading: Loading | null
+  loader_vehicle_id: number | null
+  loader_driver_id: number | null
+  loader_trips: number
+  loader_pay: Decimal
   invoice_id: number | null
   receipt_id: number | null
   delivered: boolean
   delivered_at: string | null
 }
+/** Another material on a challan's trip. 'half' = the other half of a half load; 'extra' = added on top. */
+export interface DeliveryItem {
+  id: number
+  kind: 'half' | 'extra'
+  material_id: number
+  /** In loads when load_unit is set, else in the material's own unit. */
+  qty: Decimal
+  unit: string
+  load_unit: LoadUnit | null
+  stock_qty: Decimal
+  rate: Decimal
+  discount_per_unit: Decimal
+  amount: Decimal
+  cost_amount: Decimal
+}
 export type LoadUnit = 'dumper' | 'bucket'
+export type Loading = 'bucket' | 'hand'
 export type LoadSize = 'full' | 'half'
 export interface Rental extends DocBase {
   rental_no: string
@@ -203,13 +225,17 @@ export interface Payment extends DocBase {
   money_account_id: number
   mode: 'cash' | 'bank' | 'cheque' | 'online'
   purpose: PaymentPurpose
+  /** 'local' only: what the money paid out for a customer was for (the "mad"). */
+  head: string | null
   ref_no: string | null
   amount: Decimal
   /** 'sal_trip' only: the trip money part; the rest is salary. */
   trip_amount: Decimal
+  /** The bill this payment is shown on, if any. */
+  invoice_id: number | null
 }
-/** 'sal_trip' = salary and trip money paid together. */
-export type PaymentPurpose = 'general' | 'advance' | 'salary' | 'trip' | 'sal_trip'
+/** 'sal_trip' = salary and trip money paid together; 'local' = local cash paid out for a customer. */
+export type PaymentPurpose = 'general' | 'advance' | 'salary' | 'trip' | 'sal_trip' | 'local'
 /** What a worker is owed now (positive = we owe; salary can be negative while an advance is outstanding). */
 export interface StaffDues {
   staff_id: number
@@ -245,12 +271,20 @@ export interface Invoice extends DocBase {
   discount_amount: Decimal
   tax_rate: Decimal
   tax_amount: Decimal
+  /** This bill's charges after discount and tax. */
   total: Decimal
+  /** Khata before period_from, when the bill shows it (null = left off). */
+  previous_balance: Decimal | null
+  /** Receipts picked onto the bill as already paid. */
+  paid_amount: Decimal
+  /** previous_balance + total - paid_amount */
+  balance_due: Decimal
   is_tax_invoice: boolean
 }
 export interface InvoiceLine {
   discount_per_unit: Decimal
-  kind: 'challan' | 'rental'
+  /** 'local' = local cash paid out for the customer. */
+  kind: 'challan' | 'rental' | 'local'
   doc_id: number
   doc_no: string
   date: string
@@ -260,12 +294,27 @@ export interface InvoiceLine {
   rate: Decimal
   amount: Decimal
 }
+export interface InvoicePayment {
+  id: number
+  voucher_no: string
+  date: string
+  mode: string
+  amount: Decimal
+  notes: string | null
+}
 export interface InvoiceDetail extends Invoice {
   lines: InvoiceLine[]
+  /** Receipts shown on the bill as already paid. */
+  payments: InvoicePayment[]
 }
+/** What can go on a bill for the period, with the khata figures to show beside it. */
 export interface Uninvoiced {
   deliveries: Delivery[]
   rentals: Rental[]
+  local_cash: Payment[]
+  receipts: Payment[]
+  previous_balance: Decimal
+  khata_balance: Decimal
 }
 
 export interface StockItem {
