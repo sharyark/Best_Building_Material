@@ -75,6 +75,7 @@ GroupName = Annotated[str | None, Field(default=None, max_length=50), AfterValid
 
 class MaterialIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    name_ur: str | None = Field(default=None, max_length=100)
     unit: Unit
     default_sale_rate: MoneyIn = Decimal("0")
     default_purchase_rate: MoneyIn = Decimal("0")
@@ -89,6 +90,7 @@ class MaterialIn(BaseModel):
 
 class MaterialUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    name_ur: str | None = Field(default=None, max_length=100)
     unit: Unit | None = None
     default_sale_rate: MoneyIn | None = None
     default_purchase_rate: MoneyIn | None = None
@@ -105,6 +107,7 @@ class MaterialUpdate(BaseModel):
 class MaterialOut(ORM):
     id: int
     name: str
+    name_ur: str | None
     unit: Unit
     default_sale_rate: Decimal
     default_purchase_rate: Decimal

@@ -10,6 +10,7 @@ import type { ReportData } from '@/api/types'
 import { DateField, DateRangeField } from '@/components/DateField'
 import { EntitySelect, optionsOf } from '@/components/EntitySelect'
 import { PageHeader } from '@/components/PageHeader'
+import { PrintButton } from '@/components/PrintButton'
 import { ReportView } from '@/components/ReportView'
 import { API_DATE, rangeFromUrl, today } from '@/lib/date'
 import { openFile } from '@/lib/download'
@@ -93,7 +94,9 @@ export default function ReportPage({ config, embedded = false }: { config: Repor
           <Select style={{ width: 290 }} value={values.kind} onChange={(kind) => set({ kind })} options={[{ value: 'receivable', label: 'Receivable (customers owe us)' }, { value: 'payable', label: 'Payable (we owe suppliers)' }]} />
         )}
         <Button icon={<FileExcelOutlined />} disabled={!ready} onClick={() => download('xlsx')}>Excel</Button>
-        <Button icon={<FilePdfOutlined />} disabled={!ready} onClick={() => download('pdf')}>PDF</Button>
+        {config.key === 'khata'
+          ? <PrintButton url={url} label="PDF" size="middle" thermal params={{ ...query, format: 'pdf' }} disabled={!ready} />
+          : <Button icon={<FilePdfOutlined />} disabled={!ready} onClick={() => download('pdf')}>PDF</Button>}
         {config.key === 'khata' && <Button icon={<WhatsAppOutlined />} disabled={!ready} onClick={share} style={{ color: '#25d366', borderColor: '#25d366' }}>WhatsApp</Button>}
       </Space>
       {!ready && <Alert type="info" showIcon message={`Choose a ${config.needs?.[0] === 'staff' ? 'worker' : 'party'} to see this report.`} />}

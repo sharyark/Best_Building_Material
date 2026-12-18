@@ -68,6 +68,8 @@ export interface Material {
   dumper_rate: Decimal | null
   bucket_qty: Decimal | null
   bucket_rate: Decimal | null
+  /** Printed on challans and bills instead of the name (e.g. چراٹ سیمنٹ); null = the name. */
+  name_ur: string | null
   /** Bags / pieces one trip carries (e.g. 1000 blocks); null = one trip per challan. */
   per_trip: Decimal | null
   is_active: boolean

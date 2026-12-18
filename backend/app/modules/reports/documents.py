@@ -1,109 +1,41 @@
-"""Printable documents: challan, invoice/bill, payment voucher (HTML -> PDF).
+"""Printable documents: challan, bill, payment voucher (HTML -> PDF), in the shop's Urdu bill-book layout.
 
-Challans and vouchers also print on thermal receipt printers (80mm / 58mm rolls): one narrow column, black only,
-and a page exactly as long as the content so no paper is wasted.
+Each has a plain A5 (bill and khata: A4) page and a thermal receipt (80mm / 58mm rolls).
+Labels are Urdu; names, numbers and dates print as entered. The look itself is in `printing.py`.
 """
 
 import html
+from decimal import Decimal
 from typing import Literal
 
 from fastapi import Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.accounting.balances import balance_of
+from app.core.db import ZERO
 from app.modules.common import get_or_404
 from app.modules.deliveries.models import Delivery
 from app.modules.invoices import service as invoice_service
 from app.modules.invoices.models import Invoice
 from app.modules.masters.models import Material, MoneyAccount, Party, Site, Staff, Vehicle
 from app.modules.payments.models import Payment
-from app.modules.reports.table import fmt_date, fmt_money, fmt_qty
-
-CSS = """
-@page { size: A5 landscape; margin: 10mm 12mm; }
-body { font-family: DejaVu Sans, Arial, sans-serif; font-size: 10pt; color: #111; }
-h1 { font-size: 16pt; margin: 0; } .sub { color: #555; margin-bottom: 8px; }
-.head { display: flex; justify-content: space-between; border-bottom: 2px solid #1f4e79; padding-bottom: 6px; margin-bottom: 12px; }
-.grid { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-.grid td { padding: 3px 8px 3px 0; vertical-align: top; } .k { color: #666; width: 22%; }
-table.items { width: 100%; border-collapse: collapse; }
-table.items th { background: #1f4e79; color: #fff; padding: 5px 8px; text-align: left; }
-table.items td { padding: 5px 8px; border-bottom: 1px solid #ddd; vertical-align: top; }
-table.items .r { text-align: right; white-space: nowrap; }
-table.items .n { white-space: nowrap; }
-.tot td { font-weight: bold; border-top: 2px solid #333; }
-.sign { margin-top: 32px; display: flex; justify-content: space-between; color: #555; }
-"""
-A4 = "@page { size: A4; margin: 14mm 14mm 16mm; } body { font-size: 9pt; }"
-
-
-def _page(title: str, number: str, body: str, *, a4: bool = False) -> bytes:
-    biz = html.escape(get_settings().business_name)
-    css = CSS + (A4 if a4 else "")
-    doc = (
-        f"<html><head><meta charset='utf-8'><style>{css}</style></head><body>"
-        f"<div class='head'><div><h1>{biz}</h1><div class='sub'>{html.escape(title)}</div></div>"
-        f"<div style='text-align:right'><b>{html.escape(number)}</b></div></div>{body}"
-        "<div class='sign'><span>Receiver signature</span><span>Authorised signature</span></div></body></html>"
-    )
-    # Imported here so the API still starts where WeasyPrint's native libs are missing (e.g. Windows without GTK).
-    from weasyprint import HTML
-
-    return HTML(string=doc).write_pdf()
-
+from app.modules.purchases.models import Purchase
+from app.modules.rentals.models import Rental
+from app.modules.reports.printing import (
+    MODE_UR,
+    amt,
+    material_ur,
+    n,
+    page_pdf,
+    qty,
+    thermal_pdf,
+    unit_ur,
+)
+from app.modules.reports.table import ReportTable, fmt_date
 
 Paper = Literal["a5", "80mm", "58mm"]
-
-# Printable width, font size (pt) and side margin for each roll: 80mm printers print ~72mm, 58mm ones ~48mm.
-THERMAL = {"80mm": (80, 10, 4), "58mm": (58, 8.5, 3)}
-
-THERMAL_CSS = """
-@page { size: %(w)smm %(h)s; margin: 3mm %(m)smm 8mm %(m)smm; }
-body { font-family: DejaVu Sans, Arial, sans-serif; font-size: %(f)spt; color: #000; margin: 0; line-height: 1.3; }
-.c { text-align: center; } .biz { font-size: 1.35em; font-weight: bold; }
-.title { font-weight: bold; margin-top: 2px; } .no { font-size: 1.1em; font-weight: bold; }
-hr { border: 0; border-top: 1px dashed #000; margin: 5px 0; }
-table { width: 100%%; border-collapse: collapse; } td { padding: 1px 0; vertical-align: top; }
-.k { width: 38%%; } .r { text-align: right; white-space: nowrap; }
-.item { font-weight: bold; } .calc td { padding-bottom: 3px; }
-.total td { font-size: 1.3em; font-weight: bold; padding-top: 3px; }
-.void { font-weight: bold; text-align: center; border: 2px solid #000; padding: 3px; margin: 4px 0; }
-.sign { margin-top: 18px; border-top: 1px solid #000; padding-top: 2px; text-align: center; }
-"""
-
-
-def _thermal(paper: str, title: str, number: str, body: str, *, void_reason: str | None = None) -> bytes:
-    """One narrow receipt. Rendered twice: once on a very tall page to measure, then cut to the content."""
-    from weasyprint import HTML
-
-    width, font, margin = THERMAL[paper]
-    biz = html.escape(get_settings().business_name)
-    void = f"<div class='void'>VOID: {html.escape(void_reason or '')}</div>" if void_reason is not None else ""
-    content = (
-        f"<div class='c'><div class='biz'>{biz}</div><div class='title'>{html.escape(title)}</div>"
-        f"<div class='no'>{html.escape(number)}</div></div>{void}<hr>{body}"
-    )
-
-    def render(height: str):
-        css = THERMAL_CSS % {"w": width, "h": height, "m": margin, "f": font}
-        return HTML(
-            string=f"<html><head><meta charset='utf-8'><style>{css}</style></head><body>{content}</body></html>"
-        )
-
-    tall = render("2000mm").render()
-    content_px = tall.pages[0]._page_box.children[0].margin_height()
-    # CSS px are 1/96 inch; add the 3mm top + 8mm bottom page margins (bottom leaves room for the cutter).
-    height_mm = content_px * 25.4 / 96 + 11 + 1
-    return render(f"{height_mm:.1f}mm").write_pdf()
-
-
-def _rows(pairs: list[tuple[str, str]]) -> str:
-    return "".join(f"<tr><td class='k'>{html.escape(k)}</td><td>{html.escape(v)}</td></tr>" for k, v in pairs if v)
-
-
-def _kv(pairs: list[tuple[str, str]]) -> str:
-    rows = "".join(f"<tr><td class='k'>{html.escape(k)}</td><td>{html.escape(v or '-')}</td></tr>" for k, v in pairs)
-    return f"<table class='grid'>{rows}</table>"
+PURPOSE_UR = {"advance": "ایڈوانس", "salary": "تنخواہ", "trip": "ٹرپ کے پیسے", "sal_trip": "تنخواہ اور ٹرپ کے پیسے"}
 
 
 def _pdf(content: bytes, name: str) -> Response:
@@ -112,238 +44,499 @@ def _pdf(content: bytes, name: str) -> Response:
     )
 
 
-def _challan_transport(d: Delivery, vehicle, driver):
-    if d.local_pickup:
-        return [("Local pickup", "Collected" if d.delivered else "Awaiting pickup")]
-    return [("Vehicle", vehicle.name if vehicle else ""), ("Driver", driver.name if driver else "")]
+def _esc(v) -> str:
+    return html.escape(str(v or ""))
+
+
+def _void(doc) -> str:
+    if doc.status != "void":
+        return ""
+    return f"<div class='stamp'>منسوخ: {_esc(doc.void_reason)}</div>"
+
+
+def _khata_rows(db: Session, party: Party, upto, cols: int) -> str:
+    """The customer's whole khata up to the document's day, in words a customer reads."""
+    bal = balance_of(db, party.account_id, upto=upto)
+    label = _balance_label(party, bal)
+    value = amt(abs(bal)) if bal else ""
+    return f"<tr class='sum due'><td colspan='{cols}' class='lbl'>{label}</td><td class='l'>{value}</td></tr>"
+
+
+def _rate(rate, discount) -> str:
+    """The rate paid; a discounted one also shows how it was reached."""
+    if not discount:
+        return amt(rate)
+    return f"{amt(rate - discount)}<div class='hint'>اصل {amt(rate)} − رعایت {amt(discount)}</div>"
+
+
+def _info(right: list[str], left: list[str]) -> str:
+    def col(rows: list[str]) -> str:
+        return "<div>" + "".join(f"<div>{r}</div>" for r in rows if r) + "</div>"
+
+    return f"<div class='info'>{col(right)}{col(left)}</div>"
+
+
+def _more(pairs: list[tuple[str, str]]) -> str:
+    parts = [f"{k}: {v}" for k, v in pairs if v]
+    return f"<div class='more'>{' · '.join(parts)}</div>" if parts else "<div class='more'></div>"
+
+
+# --------------------------------------------------------------------------------------------- challan
+def _challan_lines(db: Session, d: Delivery) -> list[tuple[str, str, str, str]]:
+    """(details, qty, rate, amount) for every material on the trip, then the freight."""
+    material = db.get(Material, d.material_id)
+    lines = [
+        (
+            f"{material_ur(material)} • {unit_ur(d.unit)}" + (" (آدھا لوڈ)" if d.load_size == "half" else ""),
+            qty(d.qty),
+            _rate(d.sale_rate, d.discount_per_unit),
+            amt(d.sale_amount),
+        )
+    ]
+    for i in d.items:
+        m = db.get(Material, i.material_id)
+        lines.append(
+            (
+                f"{material_ur(m)} • {unit_ur(i.unit)}" + (" (دوسرا آدھا)" if i.kind == "half" else ""),
+                qty(i.qty),
+                _rate(i.rate, i.discount_per_unit),
+                amt(i.amount),
+            )
+        )
+    if d.freight_amount:
+        lines.append(("کرایہ (بھاڑا)", "", "", amt(d.freight_amount)))
+    return lines
+
+
+def _challan_facts(db: Session, d: Delivery):
+    customer = db.get(Party, d.customer_id)
+    site = db.get(Site, d.site_id) if d.site_id else None
+    vehicle = db.get(Vehicle, d.vehicle_id) if d.vehicle_id else None
+    driver = db.get(Staff, d.driver_id) if d.driver_id else None
+    total = d.sale_amount + d.freight_amount + d.extra_amount
+    paid = db.get(Payment, d.receipt_id) if d.receipt_id else None
+    paid = paid if paid and paid.status == "active" else None
+    pay = "کھاتہ" if not paid else ("نقد" if paid.amount >= total else "جزوی نقد")
+    title = "پک اپ چالان" if d.local_pickup else "چالان"
+    transport = (
+        [("گاہک خود لے گیا", " ")]
+        if d.local_pickup
+        else [("گاڑی", _esc(vehicle.name if vehicle else "")), ("ڈرائیور", _esc(driver.name if driver else ""))]
+    )
+    return customer, site, total, paid, pay, title, transport
 
 
 def challan_pdf(db: Session, delivery_id: int, paper: Paper = "a5") -> Response:
     d = get_or_404(db, Delivery, delivery_id, "Challan")
-    customer = db.get(Party, d.customer_id)
-    material = db.get(Material, d.material_id)
-    # Other materials on the trip, each with its name: (item, material name).
-    extra = [(i, db.get(Material, i.material_id).name) for i in d.items]
-    show_discount = bool(d.discount_per_unit or any(i.discount_per_unit for i, _ in extra))
-    site = db.get(Site, d.site_id) if d.site_id else None
-    vehicle = db.get(Vehicle, d.vehicle_id) if d.vehicle_id else None
-    driver = db.get(Staff, d.driver_id) if d.driver_id else None
+    customer, site, total, paid, pay, title, transport = _challan_facts(db, d)
+    lines = _challan_lines(db, d)
     name = f"{d.challan_no.replace('/', '_')}.pdf"
-    if paper != "a5":
-        return _pdf(_challan_thermal(db, d, paper, customer, material, extra, site, vehicle, driver), name)
-    status = (
-        "<p style='color:#b00;font-weight:bold'>VOID: " + html.escape(d.void_reason or "") + "</p>"
-        if d.status == "void"
-        else ""
+    order = (
+        ""
+        if d.delivered or d.status == "void"
+        else "<div class='order'>آرڈر: ابھی ڈیلیور نہیں ہوا، ڈیلیوری پر کھاتے میں جائے گا</div>"
     )
+    if paper != "a5":
+        return _pdf(_challan_thermal(db, d, paper, customer, site, total, paid, pay, title, transport, lines), name)
+    rows = "".join(
+        f"<tr><td>{desc}</td><td class='c'>{q}</td><td class='c'>{r}</td><td class='l'>{a}</td></tr>"
+        for desc, q, r, a in lines
+    )
+    sums = f"<tr class='sum big'><td colspan='3' class='lbl'>کل رقم</td><td class='l'>{amt(total)}</td></tr>"
+    if paid:
+        sums += f"<tr class='sum'><td colspan='3' class='lbl'>ابھی وصول ({MODE_UR.get(paid.mode, paid.mode)})</td><td class='l'>{amt(paid.amount)}</td></tr>"
+        if paid.amount < total:
+            sums += f"<tr class='sum'><td colspan='3' class='lbl'>باقی (ادھار)</td><td class='l'>{amt(total - paid.amount)}</td></tr>"
+    if d.delivered and d.status == "active":
+        sums += _khata_rows(db, customer, d.date, 3)
     body = (
-        status
+        _void(d)
+        + order
+        + _info(
+            [f"<b>{title} نمبر</b> {n(d.challan_no)}", f"نام: <strong>{_esc(customer.name)}</strong>"],
+            [f"تاریخ: {n(fmt_date(d.date))}", f"ادائیگی: {pay}"],
+        )
+        + _more([("سائٹ", _esc(site.name if site else "")), *transport])
+        + "<table class='items'><thead><tr><th>تفصیل</th><th class='c'>تعداد</th><th class='c'>ریٹ</th><th class='l'>رقم</th></tr></thead>"
+        + rows
+        + sums
+        + "</table>"
+        + (f"<div class='note'>نوٹ: {_esc(d.notes)}</div>" if d.notes else "")
+    )
+    return _pdf(page_pdf(body), name)
+
+
+def _kv(pairs: list[tuple[str, str]]) -> str:
+    return "".join(f"<tr><td class='k'>{k}</td><td>{v}</td></tr>" for k, v in pairs if v)
+
+
+def _challan_thermal(db, d, paper, customer, site, total, paid, pay, title, transport, lines) -> bytes:
+    # Quantity x rate reads left to right, as on a calculator; freight is one line.
+    items = "".join(
+        f"<tr><td colspan='2' class='item'>{desc}</td></tr>"
+        f"<tr class='calc'><td><span class='ltr'>{q} × {r}</span></td><td class='l'>{a}</td></tr>"
+        if q
+        else f"<tr class='calc'><td class='item'>{desc}</td><td class='l'>{a}</td></tr>"
+        for desc, q, r, a in lines
+    )
+    sums = f"<tr class='total'><td>کل رقم</td><td class='l'>{amt(total)}</td></tr>"
+    if paid:
+        sums += f"<tr><td>ابھی وصول</td><td class='l'>{amt(paid.amount)}</td></tr>"
+        if paid.amount < total:
+            sums += f"<tr><td>باقی (ادھار)</td><td class='l'>{amt(total - paid.amount)}</td></tr>"
+    if d.delivered and d.status == "active":
+        bal = balance_of(db, customer.account_id, upto=d.date)
+        sums += f"<tr><td>{_balance_label(customer, bal)}</td><td class='l'>{amt(abs(bal)) if bal else ''}</td></tr>"
+    void = f"<div class='stamp'>منسوخ: {_esc(d.void_reason)}</div>" if d.status == "void" else ""
+    body = (
+        void
+        + "<table>"
         + _kv(
             [
-                ("Date", fmt_date(d.date)),
-                ("Customer", customer.name),
-                ("Site", site.name if site else ""),
-                *_challan_transport(d, vehicle, driver),
-            ]
-        )  # fmt: skip
-        + "<table class='items'><tr><th>Material</th><th class='r'>Qty</th><th class='r'>Rate</th><th class='r'>Amount</th></tr>"
-        f"<tr><td>{html.escape(material.name)}{' (half load)' if d.load_size == 'half' else ''}</td><td class='r'>{fmt_qty(d.qty)} {d.unit}</td>"
-        f"<td class='r'>{_printed_rate(d.sale_rate, d.discount_per_unit, show_discount)}</td><td class='r'>{fmt_money(d.sale_amount)}</td></tr>"
-        + "".join(
-            f"<tr><td>{html.escape(name)}{' (other half)' if i.kind == 'half' else ''}</td><td class='r'>{fmt_qty(i.qty)} {i.unit}</td>"
-            f"<td class='r'>{_printed_rate(i.rate, i.discount_per_unit, show_discount)}</td><td class='r'>{fmt_money(i.amount)}</td></tr>"
-            for i, name in extra
-        )
-        + (
-            f"<tr><td>Freight (bhara)</td><td></td><td></td><td class='r'>{fmt_money(d.freight_amount)}</td></tr>"
-            if d.freight_amount
-            else ""
-        )
-        + f"<tr class='tot'><td colspan='3'>Total</td><td class='r'>{fmt_money(d.sale_amount + d.freight_amount + d.extra_amount)}</td></tr></table>"
-    )
-    return _pdf(_page("Pickup challan" if d.local_pickup else "Delivery challan", d.challan_no, body), name)
-
-
-def _printed_rate(rate, discount, show_discount):
-    if discount:
-        return f"Original {fmt_money(rate)}<br>Discount {fmt_money(discount)}<br>Final {fmt_money(rate - discount)}"
-    return fmt_money(rate) + ("<br>—" if show_discount else "")
-
-
-def _challan_thermal(db: Session, d: Delivery, paper: str, customer, material, extra, site, vehicle, driver) -> bytes:
-    cur = get_settings().currency_symbol
-
-    def item(label: str, qty_text: str, rate, discount, amount) -> str:
-        return (
-            f"<tr><td colspan='2' class='item'>{html.escape(label)}</td></tr>"
-            + (
-                f"<tr><td colspan='2'>Original {fmt_money(rate)} · Discount {fmt_money(discount)} per unit · Final {fmt_money(rate - discount)}</td></tr>"
-                if discount
-                else ""
-            )
-            + f"<tr class='calc'><td>{html.escape(qty_text)} x {fmt_money(rate - discount)}</td><td class='r'>{fmt_money(amount)}</td></tr>"
-        )
-
-    lines = item(
-        material.name + (" (half load)" if d.load_size == "half" else ""),
-        f"{fmt_qty(d.qty)} {d.unit}",
-        d.sale_rate,
-        d.discount_per_unit,
-        d.sale_amount,
-    )
-    for i, name in extra:
-        lines += item(
-            name + (" (other half)" if i.kind == "half" else ""),
-            f"{fmt_qty(i.qty)} {i.unit}",
-            i.rate,
-            i.discount_per_unit,
-            i.amount,
-        )
-    if d.freight_amount:
-        lines += f"<tr><td>Freight (bhara)</td><td class='r'>{fmt_money(d.freight_amount)}</td></tr>"
-    total = d.sale_amount + d.freight_amount + d.extra_amount
-    paid = db.get(Payment, d.receipt_id) if d.receipt_id else None
-    paid_rows = (
-        f"<tr><td>Paid now</td><td class='r'>{fmt_money(paid.amount)}</td></tr>"
-        f"<tr><td>Balance (udhaar)</td><td class='r'>{fmt_money(total - paid.amount)}</td></tr>"
-        if paid and paid.status == "active"
-        else ""
-    )
-    body = (
-        "<table>"
-        + _rows(
-            [
-                ("Date", fmt_date(d.date)),
-                ("Customer", customer.name),
-                ("Site", site.name if site else ""),
-                *_challan_transport(d, vehicle, driver),
+                ("تاریخ", n(fmt_date(d.date))),
+                ("نام", _esc(customer.name)),
+                ("سائٹ", _esc(site.name if site else "")),
+                *transport,
+                ("ادائیگی", pay),
             ]
         )  # fmt: skip
         + "</table><hr><table>"
-        + lines
-        + f"</table><hr><table><tr class='total'><td>TOTAL {cur}</td><td class='r'>{fmt_money(total)}</td></tr>"
-        + paid_rows
+        + items
+        + "</table><hr><table>"
+        + sums
         + "</table>"
-        + (f"<hr><div>{html.escape(d.notes)}</div>" if d.notes else "")
-        + "<div class='sign'>Receiver signature</div>"
+        + (f"<hr><div>نوٹ: {_esc(d.notes)}</div>" if d.notes else "")
     )
-    return _thermal(
-        paper,
-        "Pickup challan" if d.local_pickup else "Delivery challan",
-        d.challan_no,
-        body,
-        void_reason=d.void_reason if d.status == "void" else None,
-    )
+    return thermal_pdf(paper, f"{title} نمبر {n(d.challan_no)}", body)
 
 
-def invoice_pdf(db: Session, invoice_id: int) -> Response:
+# --------------------------------------------------------------------------------------------- bill
+def _bill_lines(db: Session, inv: Invoice) -> list[tuple[str, str, str, str, str, str]]:
+    """(date, number, details, qty, rate, amount): challans with each material, rentals, local cash."""
+    out = []
+    for d in db.scalars(select(Delivery).where(Delivery.invoice_id == inv.id).order_by(Delivery.date, Delivery.id)):
+        for i, (desc, q, r, a) in enumerate(_challan_lines(db, d)):
+            out.append((n(fmt_date(d.date)) if i == 0 else "", n(d.challan_no) if i == 0 else "", desc, q, r, a))
+    for r in db.scalars(select(Rental).where(Rental.invoice_id == inv.id).order_by(Rental.date, Rental.id)):
+        vehicle = db.get(Vehicle, r.vehicle_id)
+        out.append(
+            (n(fmt_date(r.date)), n(r.rental_no), f"{_esc(vehicle.name if vehicle else '')} کرایہ پر • {unit_ur(r.basis)}",
+             qty(r.qty), amt(r.rate), amt(r.amount))
+        )  # fmt: skip
+    charges = select(Payment).where(Payment.invoice_id == inv.id, Payment.direction == "out")
+    for p in db.scalars(charges.order_by(Payment.date, Payment.id)):
+        what = f"نقد / خریداری: {_esc(p.head)}" if p.purpose == "local" and p.head else "گاہک کو ادائیگی"
+        out.append(
+            (
+                n(fmt_date(p.date)),
+                n(p.voucher_no),
+                what + (f" ({_esc(p.notes)})" if p.notes else ""),
+                "",
+                "",
+                amt(p.amount),
+            )
+        )
+    return out
+
+
+def _bill_sums(db: Session, inv: Invoice) -> list[tuple[str, str, str]]:
+    """(label, amount, style) under the bill's lines: its total, then the khata it settles."""
+    out = []
+    if inv.discount_amount or inv.is_tax_invoice:
+        out.append(("مجموعہ", amt(inv.subtotal), ""))
+    if inv.discount_amount:
+        out.append(("رعایت", "−" + amt(inv.discount_amount), ""))
+    if inv.is_tax_invoice:
+        out.append((f"ٹیکس ({n(f'{inv.tax_rate:g}%')})", amt(inv.tax_amount), ""))
+    out.append(("اس بل کی رقم", amt(inv.total), "big"))
+    paid = invoice_service.payments_of(db, inv) if inv.status == "active" else []
+    if inv.previous_balance is not None:
+        label = "پچھلا ایڈوانس" if inv.previous_balance < 0 else "پچھلا بقایا"
+        sign = "−" if inv.previous_balance < 0 else ""
+        out.append((f"{label} ({n(fmt_date(inv.period_from))} سے پہلے)", sign + amt(abs(inv.previous_balance)), ""))
+    for p in paid:
+        out.append(
+            (f"وصول {n(fmt_date(p.date))} ({MODE_UR.get(p.mode, p.mode)}) {n(p.voucher_no)}", "−" + amt(p.amount), "")
+        )
+    if paid:
+        out.append(("کل وصول", "−" + amt(inv.paid_amount), ""))
+    if inv.previous_balance is not None or paid:
+        out.append(("آپ کا ایڈوانس" if inv.balance_due < 0 else "بقایا رقم", amt(abs(inv.balance_due)), "due big"))
+    return out
+
+
+def invoice_pdf(db: Session, invoice_id: int, paper: Paper = "a5") -> Response:
+    """The bill on an A4 page ("a5" = the normal-printer choice), or as one long thermal receipt."""
     inv = get_or_404(db, Invoice, invoice_id, "Invoice")
     customer = db.get(Party, inv.customer_id)
     site = db.get(Site, inv.site_id) if inv.site_id else None
-    lines = invoice_service.lines_of(db, inv) if inv.status == "active" else []
-    show_discount = any(ln.discount_per_unit for ln in lines)
+    lines = _bill_lines(db, inv) if inv.status == "active" else []
+    sums = _bill_sums(db, inv)
+    title = "ٹیکس انوائس" if inv.is_tax_invoice else "بل"
+    name = f"{inv.invoice_no.replace('/', '_')}.pdf"
+    if paper != "a5":
+        return _pdf(_bill_thermal(inv, paper, customer, site, title, lines, sums), name)
     rows = "".join(
-        f"<tr><td class='n'>{fmt_date(ln.date)}</td><td class='n'>{html.escape(ln.doc_no)}</td><td>{html.escape(ln.description)}</td>"
-        f"<td class='r'>{fmt_qty(ln.qty)} {ln.unit}</td><td class='r'>{_printed_rate(ln.rate, ln.discount_per_unit, show_discount)}</td>"
-        f"<td class='r'>{fmt_money(ln.amount)}</td></tr>"
-        for ln in lines
+        f"<tr><td>{dt}</td><td>{no}</td><td>{desc}</td><td class='c'>{q}</td><td class='c'>{r}</td><td class='l'>{a}</td></tr>"
+        for dt, no, desc, q, r, a in lines
     )
-    tax_rows = (
-        f"<tr><td colspan='5' class='r'>Tax ({inv.tax_rate}%)</td><td class='r'>{fmt_money(inv.tax_amount)}</td></tr>"
-        if inv.is_tax_invoice
-        else ""
-    )
-    # Below the bill total: the khata before the period, the payments picked as already paid, what is due now.
-    paid = invoice_service.payments_of(db, inv) if inv.status == "active" else []
-    account_rows = ""
-    # Printed for the customer: an advance reads as "advance", not as a minus sign.
-    if inv.previous_balance is not None:
-        prev_label = "Previous advance" if inv.previous_balance < 0 else "Previous balance"
-        account_rows += f"<tr><td colspan='5' class='r'>{prev_label} (before {fmt_date(inv.period_from)})</td><td class='r'>{'-' if inv.previous_balance < 0 else ''}{fmt_money(abs(inv.previous_balance))}</td></tr>"
-    account_rows += "".join(
-        f"<tr><td class='n'>{fmt_date(p.date)}</td><td class='n'>{html.escape(p.voucher_no)}</td>"
-        f"<td colspan='3'>Paid ({html.escape(p.mode)}){' - ' + html.escape(p.notes) if p.notes else ''}</td>"
-        f"<td class='r'>-{fmt_money(p.amount)}</td></tr>"
-        for p in paid
-    )
-    if paid:
-        account_rows += (
-            f"<tr><td colspan='5' class='r'>Total paid</td><td class='r'>-{fmt_money(inv.paid_amount)}</td></tr>"
-        )
-    if account_rows:
-        due_label = "Advance left with us" if inv.balance_due < 0 else "Balance due"
-        account_rows += f"<tr class='tot'><td colspan='5' class='r'>{due_label}</td><td class='r'>{fmt_money(abs(inv.balance_due))}</td></tr>"
-    status = (
-        "<p style='color:#b00;font-weight:bold'>VOID: " + html.escape(inv.void_reason or "") + "</p>"
-        if inv.status == "void"
-        else ""
+    rows += "".join(
+        f"<tr class='sum {cls}'><td colspan='5' class='lbl'>{label}</td><td class='l'>{value}</td></tr>"
+        for label, value, cls in sums
     )
     body = (
-        status
+        _void(inv)
+        + _info(
+            [f"<b>{title} نمبر</b> {n(inv.invoice_no)}", f"نام: <strong>{_esc(customer.name)}</strong>"],
+            [f"تاریخ: {n(fmt_date(inv.date))}", f"مدت: {n(fmt_date(inv.period_from))} تا {n(fmt_date(inv.period_to))}"],
+        )
+        + _more(
+            [
+                ("سائٹ", _esc(site.name) if site else "تمام سائٹس"),
+                ("ٹیکس نمبر", n(customer.tax_no) if customer.tax_no else ""),
+            ]
+        )
+        + "<table class='items'><thead><tr><th>تاریخ</th><th>نمبر</th><th>تفصیل</th><th class='c'>تعداد</th>"
+        "<th class='c'>ریٹ</th><th class='l'>رقم</th></tr></thead>"
+        + rows
+        + "</table>"
+        + (f"<div class='note'>نوٹ: {_esc(inv.notes)}</div>" if inv.notes else "")
+    )
+    return _pdf(page_pdf(body, size="a4"), name)
+
+
+def _bill_thermal(inv, paper, customer, site, title, lines, sums) -> bytes:
+    # Each challan / rental opens with its date and number, then its items as on the challan slip.
+    items = ""
+    for dt, no, desc, q, r, a in lines:
+        if dt:
+            items += f"<tr class='doc'><td>{no}</td><td class='l'>{dt}</td></tr>"
+        items += (
+            f"<tr><td colspan='2' class='item'>{desc}</td></tr>"
+            f"<tr class='calc'><td><span class='ltr'>{q} × {r}</span></td><td class='l'>{a}</td></tr>"
+            if q
+            else f"<tr class='calc'><td class='item'>{desc}</td><td class='l'>{a}</td></tr>"
+        )
+    totals = "".join(
+        f"<tr class='{'total' if 'big' in cls else ''}'><td>{label}</td><td class='l'>{value}</td></tr>"
+        for label, value, cls in sums
+    )
+    body = (
+        _void(inv)
+        + "<table>"
         + _kv(
             [
-                ("Bill to", customer.name),
-                ("Tax no.", customer.tax_no or ""),
-                ("Site", site.name if site else "All sites"),
-                ("Bill date", fmt_date(inv.date)),
-                ("Period", f"{fmt_date(inv.period_from)} to {fmt_date(inv.period_to)}"),
+                ("تاریخ", n(fmt_date(inv.date))),
+                ("نام", _esc(customer.name)),
+                ("مدت", f"{n(fmt_date(inv.period_from))} تا {n(fmt_date(inv.period_to))}"),
+                ("سائٹ", _esc(site.name) if site else "تمام سائٹس"),
+                ("ٹیکس نمبر", n(customer.tax_no) if customer.tax_no else ""),
             ]
-        )  # fmt: skip
-        + "<table class='items'><tr><th>Date</th><th>No.</th><th>Details</th><th class='r'>Qty</th>"
-        "<th class='r'>Rate</th><th class='r'>Amount</th></tr>"
-        + rows
-        + f"<tr><td colspan='5' class='r'>Subtotal</td><td class='r'>{fmt_money(inv.subtotal)}</td></tr>"
-        + (
-            f"<tr><td colspan='5' class='r'>Invoice discount</td><td class='r'>-{fmt_money(inv.discount_amount)}</td></tr>"
-            if inv.discount_amount
-            else ""
         )
-        + tax_rows
-        + f"<tr class='tot'><td colspan='5' class='r'>{'Bill total' if account_rows else 'Total'}</td><td class='r'>{fmt_money(inv.total)}</td></tr>"
-        + account_rows
+        + "</table><hr><table>"
+        + items
+        + "</table><hr><table>"
+        + totals
         + "</table>"
+        + (f"<hr><div>نوٹ: {_esc(inv.notes)}</div>" if inv.notes else "")
     )
-    title = "Tax invoice" if inv.is_tax_invoice else "Bill"
-    return _pdf(_page(title, inv.invoice_no, body, a4=True), f"{inv.invoice_no.replace('/', '_')}.pdf")
+    return thermal_pdf(paper, f"{title} نمبر {n(inv.invoice_no)}", body)
 
 
+# --------------------------------------------------------------------------------------------- voucher
 def payment_pdf(db: Session, payment_id: int, paper: Paper = "a5") -> Response:
     p = get_or_404(db, Payment, payment_id, "Payment")
-    who = db.get(Party, p.party_id).name if p.party_id else db.get(Staff, p.staff_id).name
+    party = db.get(Party, p.party_id) if p.party_id else None
+    who = party.name if party else db.get(Staff, p.staff_id).name
     account = db.get(MoneyAccount, p.money_account_id)
-    title = "Receipt voucher" if p.direction == "in" else "Payment voucher"
-    name = f"{p.voucher_no.replace('/', '_')}.pdf"
-    # Salary and trip money paid together: show both parts so the worker sees what each was for.
-    split = (
-        [("Salary", fmt_money(p.amount - p.trip_amount)), ("Trip money", fmt_money(p.trip_amount))]
-        if p.purpose == "sal_trip"
-        else []
-    )
     if p.purpose == "local":
-        split = [("Local cash for", p.head or "")]
+        title, who_label = "لوکل کیش", "گاہک"
+    elif p.direction == "in":
+        title, who_label = "رسید", "وصول کیا از"
+    else:
+        title, who_label = "ادائیگی واؤچر", "ادا کیا"
+    name = f"{p.voucher_no.replace('/', '_')}.pdf"
+    # What the money was for, line by line: salary and trip money paid together show both parts.
+    if p.purpose == "sal_trip":
+        lines = [("تنخواہ", p.amount - p.trip_amount), ("ٹرپ کے پیسے", p.trip_amount)]
+    elif p.purpose == "local":
+        lines = [(f"مد: {_esc(p.head)}", p.amount)]
+    elif p.purpose in PURPOSE_UR:
+        lines = [(PURPOSE_UR[p.purpose], p.amount)]
+    else:
+        lines = [("وصولی" if p.direction == "in" else "ادائیگی", p.amount)]
+    facts = [
+        ("طریقہ", MODE_UR.get(p.mode, p.mode)),
+        ("اکاؤنٹ", _esc(account.name)),
+        ("حوالہ نمبر", n(p.ref_no) if p.ref_no else ""),
+    ]
+    # A customer or supplier also sees where their khata stands after this voucher.
+    khata = party is not None and p.status == "active"
     if paper != "a5":
-        cur = get_settings().currency_symbol
+        sums = f"<tr class='total'><td>کل رقم</td><td class='l'>{amt(p.amount)}</td></tr>"
+        if khata:
+            bal = balance_of(db, party.account_id, upto=p.date)
+            label = _balance_label(party, bal)
+            sums += f"<tr><td>{label}</td><td class='l'>{amt(abs(bal)) if bal else ''}</td></tr>"
+        void = f"<div class='stamp'>منسوخ: {_esc(p.void_reason)}</div>" if p.status == "void" else ""
         body = (
-            "<table>"
-            + _rows(
-                [
-                    ("Date", fmt_date(p.date)),
-                    ("Received from" if p.direction == "in" else "Paid to", who),
-                    ("Mode", p.mode),
-                    ("Account", account.name),
-                    ("Reference", p.ref_no or ""),
-                    *split,
-                ]
-            )  # fmt: skip
-            + f"</table><hr><table><tr class='total'><td>AMOUNT {cur}</td><td class='r'>{fmt_money(p.amount)}</td></tr></table>"
-            + (f"<hr><div>{html.escape(p.notes)}</div>" if p.notes else "")
-            + f"<div class='sign'>{'Received by' if p.direction == 'out' else 'Authorised signature'}</div>"
+            void
+            + "<table>"
+            + _kv([("تاریخ", n(fmt_date(p.date))), (who_label, _esc(who)), *facts])
+            + "</table><hr><table>"
+            + "".join(f"<tr><td>{k}</td><td class='l'>{amt(v)}</td></tr>" for k, v in lines)
+            + "</table><hr><table>"
+            + sums
+            + "</table>"
+            + (f"<hr><div>تفصیل: {_esc(p.notes)}</div>" if p.notes else "")
         )
-        void = p.void_reason if p.status == "void" else None
-        return _pdf(_thermal(paper, title, p.voucher_no, body, void_reason=void), name)
-    body = _kv([
-        ("Date", fmt_date(p.date)), ("Received from" if p.direction == "in" else "Paid to", who),
-        ("Amount", f"{fmt_money(p.amount)} {get_settings().currency_symbol}"), *split, ("Mode", p.mode),
-        ("Account", account.name), ("Reference", p.ref_no or ""), ("Notes", p.notes or ""),
-    ])  # fmt: skip
-    return _pdf(_page(title, p.voucher_no, body), name)
+        return _pdf(thermal_pdf(paper, f"{title} نمبر {n(p.voucher_no)}", body), name)
+    rows = "".join(f"<tr><td>{k}</td><td class='l'>{amt(v)}</td></tr>" for k, v in lines)
+    sums = f"<tr class='sum big'><td class='lbl'>کل رقم</td><td class='l'>{amt(p.amount)}</td></tr>"
+    if khata:
+        sums += _khata_rows(db, party, p.date, 1)
+    body = (
+        _void(p)
+        + _info(
+            [f"<b>{title} نمبر</b> {n(p.voucher_no)}", f"{who_label}: <strong>{_esc(who)}</strong>"],
+            [f"تاریخ: {n(fmt_date(p.date))}", f"طریقہ: {MODE_UR.get(p.mode, p.mode)}"],
+        )
+        + _more(facts[1:])
+        + "<table class='items'><tr><th>تفصیل</th><th class='l'>رقم</th></tr>"
+        + rows
+        + sums
+        + "</table>"
+        + (f"<div class='note'>تفصیل: {_esc(p.notes)}</div>" if p.notes else "")
+    )
+    return _pdf(page_pdf(body), name)
+
+
+def _balance_label(party: Party, bal: Decimal) -> str:
+    """Debit-positive khata balance in a party's own words: a supplier's credit is what we still owe them."""
+    if bal == ZERO:
+        return "کھاتہ صاف ہے"
+    if party.type == "supplier":
+        return "آپ کی بقایا رقم (ہمارے ذمے)" if bal < 0 else "آپ کے ذمے"
+    return "کھاتہ میں کل بقایا" if bal > 0 else "آپ کا ایڈوانس"
+
+
+# --------------------------------------------------------------------------------------------- khata
+def _khata_detail(db: Session, row: dict) -> str:
+    """One khata line in Urdu, written from its own document (the stored narration is English)."""
+    kind, sid = row.get("source_type"), row.get("source_id")
+    text = ""
+    if kind == "delivery" and (d := db.get(Delivery, sid)):
+        parts = [f"{material_ur(db.get(Material, d.material_id))} {qty(d.qty)} {unit_ur(d.unit)}"]
+        parts += [f"{material_ur(db.get(Material, i.material_id))} {qty(i.qty)} {unit_ur(i.unit)}" for i in d.items]
+        text = f"چالان {n(d.challan_no)}: " + " + ".join(parts) + (" + کرایہ" if d.freight_amount else "")
+    elif kind == "purchase" and (pb := db.get(Purchase, sid)):
+        parts = [
+            f"{material_ur(db.get(Material, ln.material_id))} {qty(ln.qty)} {unit_ur(db.get(Material, ln.material_id).unit)}"
+            for ln in pb.lines
+        ]
+        text = f"خریداری {n(pb.bill_no)}: " + " + ".join(parts)
+    elif kind == "payment" and (p := db.get(Payment, sid)):
+        mode = MODE_UR.get(p.mode, p.mode)
+        if p.direction == "in":
+            text = f"وصولی {n(p.voucher_no)} ({mode})"
+        elif p.purpose == "local":
+            text = f"لوکل کیش {n(p.voucher_no)}: {_esc(p.head)}"
+        else:
+            text = f"ادائیگی {n(p.voucher_no)} ({mode})"
+    elif kind == "rental" and (r := db.get(Rental, sid)):
+        vehicle = db.get(Vehicle, r.vehicle_id)
+        text = (
+            f"کرایہ پر گاڑی {n(r.rental_no)}: {_esc(vehicle.name if vehicle else '')} {qty(r.qty)} {unit_ur(r.basis)}"
+        )
+    elif kind == "invoice" and (inv := db.get(Invoice, sid)):
+        bits = (["رعایت"] if inv.discount_amount else []) + (["ٹیکس"] if inv.tax_amount else [])
+        text = f"بل {n(inv.invoice_no)}: {' اور '.join(bits)}"
+    elif kind == "opening":
+        text = "ابتدائی بقایا"
+    else:
+        text = _esc(row.get("narration"))
+    return ("واپسی (تبدیلی / منسوخی): " if row.get("reversal") else "") + text
+
+
+def khata_pdf(db: Session, party_id: int, table: ReportTable, start, end, paper: Paper = "a5") -> Response:
+    """The statement on an A4 page ("a5" = the normal-printer choice), or as one long thermal receipt."""
+    party = get_or_404(db, Party, party_id, "Party")
+    supplier = party.type == "supplier"
+    charge, paid = ("خریداری", "ادائیگی") if supplier else ("مال / رقم", "وصولی")
+
+    def bal(v) -> str:
+        v = Decimal(str(v or 0))
+        if not v:
+            return n("0")
+        # debit-positive: a customer's debit / a supplier's credit is the usual side
+        if supplier:
+            word = "ہمارے ذمے" if v < 0 else "آپ کے ذمے"
+        else:
+            word = "آپ کے ذمے" if v > 0 else "ایڈوانس"
+        return f"{amt(abs(v))} <span class='hint'>{word}</span>"
+
+    t = table.totals or {}
+    closing = Decimal(str(table.meta.get("closing", 0)))
+    since = "شروع سے" if start.year <= 2000 else n(fmt_date(start))
+    entries = [(r, "پچھلا بقایا" if i == 0 else _khata_detail(db, r)) for i, r in enumerate(table.rows)]
+    if entries and start.year <= 2000 and not Decimal(str(entries[0][0]["balance"] or 0)):
+        entries = entries[1:]  # a khata from the very start has nothing before it: no "01-01-2000, 0" line
+    if paper != "a5":
+        return _pdf(
+            _khata_thermal(party, paper, entries, t, closing, since, end, charge, paid, bal), f"khata-{party.id}.pdf"
+        )
+    rows = ""
+    for r, detail in entries:
+        rows += (
+            f"<tr><td>{n(fmt_date(r['date']))}</td><td>{detail}</td>"
+            f"<td class='l'>{amt(r['debit']) if r.get('debit') else ''}</td>"
+            f"<td class='l'>{amt(r['credit']) if r.get('credit') else ''}</td><td class='l'>{bal(r['balance'])}</td></tr>"
+        )
+    rows += (
+        f"<tr class='sum due'><td></td><td class='lbl'>کل</td><td class='l'>{amt(t.get('debit'))}</td>"
+        f"<td class='l'>{amt(t.get('credit'))}</td><td class='l'>{bal(closing)}</td></tr>"
+        f"<tr class='sum big'><td colspan='4' class='lbl'>{_balance_label(party, closing)}</td>"
+        f"<td class='l'>{amt(abs(closing)) if closing else ''}</td></tr>"
+    )
+    body = (
+        _info(
+            ["<b>کھاتہ</b>", f"نام: <strong>{_esc(party.name)}</strong>"], [f"مدت: {since} تا {n(fmt_date(end))}", ""]
+        )
+        + "<div class='more'></div>"
+        + "<table class='items'><thead><tr><th>تاریخ</th><th>تفصیل</th>"
+        f"<th class='l'>{charge}</th><th class='l'>{paid}</th><th class='l'>بقایا</th></tr></thead>" + rows + "</table>"
+    )
+    return _pdf(page_pdf(body, size="a4"), f"khata-{party.id}.pdf")  # a name may not fit an HTTP header
+
+
+def _khata_thermal(party, paper, entries, t, closing, since, end, charge, paid, bal) -> bytes:
+    # Three columns don't fit a roll: each line is its date and words, then what came in / went out and the baqaya.
+    items = ""
+    for r, detail in entries:
+        if r.get("debit"):
+            move = f"{charge}: {amt(r['debit'])}"
+        elif r.get("credit"):
+            move = f"{paid}: {amt(r['credit'])}"
+        else:
+            move = ""
+        items += (
+            f"<tr class='doc'><td colspan='2'>{n(fmt_date(r['date']))}</td></tr>"
+            f"<tr><td colspan='2' class='item'>{detail}</td></tr>"
+            f"<tr class='calc'><td>{move}</td><td class='l'>{bal(r['balance'])}</td></tr>"
+        )
+    totals = (
+        f"<tr><td>کل {charge}</td><td class='l'>{amt(t.get('debit'))}</td></tr>"
+        f"<tr><td>کل {paid}</td><td class='l'>{amt(t.get('credit'))}</td></tr>"
+        f"<tr class='total'><td>{_balance_label(party, closing)}</td>"
+        f"<td class='l'>{amt(abs(closing)) if closing else ''}</td></tr>"
+    )
+    body = (
+        "<table>"
+        + _kv([("نام", _esc(party.name)), ("مدت", f"{since} تا {n(fmt_date(end))}")])
+        + "</table><hr><table>"
+        + items
+        + "</table><hr><table>"
+        + totals
+        + "</table>"
+    )
+    return thermal_pdf(paper, "کھاتہ", body)

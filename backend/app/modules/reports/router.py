@@ -45,12 +45,18 @@ def khata(
     date_to: DateTo = None,
     fmt: Format = "json",
     history: bool = False,
+    paper: Literal["a5", "80mm", "58mm"] = "a5",
 ):
     """Customer or supplier statement: date-wise bill, wasool / pay and running baqaya."""
     start, end = q.default_range(date_from, date_to)
     if date_from is None:
         start = dt.date(2000, 1, 1)  # a khata defaults to the whole history
-    return respond(q.party_khata(db, party_id, start, end, history), fmt)
+    table = q.party_khata(db, party_id, start, end, history)
+    if fmt == "pdf":  # printed for the party: in Urdu, like the shop's bills (the screen and Excel stay English)
+        from app.modules.reports import documents
+
+        return documents.khata_pdf(db, party_id, table, start, end, paper)
+    return respond(table, fmt)
 
 
 @router.get("/khata/{party_id}/share", dependencies=[perm("report.khata")])

@@ -85,6 +85,7 @@ function Materials() {
   ]
   const fields: FieldSpec[] = [
     { name: 'name', label: 'Name', kind: 'text', required: true },
+    { name: 'name_ur', label: 'Name on printed bills (Urdu, optional)', kind: 'text', hint: 'Only used on printed challans, bills and khata. Leave empty to print the name above.' },
     { name: 'unit', label: 'Unit (same for buying and selling)', kind: 'select', required: true, options: units },
     { name: 'group_name', label: 'Group (for types of one product)', kind: 'text', hint: 'e.g. Cement for "Cement - OPC", "Cement - SRC", "Cement - White". The challan lists the group once, then asks the type. Leave empty for a single material.' },
     { name: 'default_sale_rate', label: 'Default sale rate', kind: 'money', required: true },

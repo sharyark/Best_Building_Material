@@ -13,6 +13,11 @@ class Settings(BaseSettings):
 
     app_name: str = "Hisaab Portal"
     business_name: str = "Construction Material Supply"
+    # Header of every printed challan, bill and voucher (in Urdu, the way the shop's bill book reads).
+    print_name_ur: str = "بیسٹ بلڈنگ میٹریل"
+    print_place_ur: str = "شینکہ"
+    print_tagline_ur: str = "ہمارے ہاں ہر سائز کے بلاک، کرش، ریت، اینٹ، پین کرش باریت دستیاب ہے نیز برائے ڈیلیوری ڈمپر اور ٹرالی بھی دستیاب ہے"
+    print_phones: str = "0307-9129221 / 0316-5047457"
     env: Literal["dev", "test", "prod"] = "dev"
 
     database_url: str = "postgresql+psycopg://hisaab:hisaab@127.0.0.1:5432/hisaab"

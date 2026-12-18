@@ -1,10 +1,10 @@
-/** Which paper challans and vouchers print on. Saved per device: the shop PC may have a thermal printer, a phone not. */
+/** Which paper challans, vouchers, bills and khata print on. Saved per device: the shop PC may have a thermal printer, a phone not. */
 export type Paper = 'a5' | '80mm' | '58mm'
 
 export const PAPERS: { value: Paper; label: string }[] = [
   { value: '80mm', label: 'Thermal 80mm' },
   { value: '58mm', label: 'Thermal 58mm' },
-  { value: 'a5', label: 'A5 page (normal printer)' },
+  { value: 'a5', label: 'Page (normal printer)' },
 ]
 
 const KEY = 'hisaab.paper'
