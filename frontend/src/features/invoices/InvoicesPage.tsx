@@ -19,6 +19,7 @@ import { Money } from '@/components/Money'
 import { API_DATE, formatDate, today } from '@/lib/date'
 import { openFile } from '@/lib/download'
 import { formatQty, toNumber } from '@/lib/format'
+import { getPaper } from '@/lib/paper'
 
 const schema = z.object({ date: z.string().min(1), customer_id: z.number({ required_error: 'Required', invalid_type_error: 'Required' }), site_id: z.number().nullable().optional() })
 
@@ -66,7 +67,7 @@ function InvoiceForm({ doc, onDone }: DocFormProps<Invoice, undefined>) {
     successMessage: editing ? 'Bill updated' : 'Bill created, opening it to print',
     onSuccess: (bill) => {
       onDone()
-      if (!editing) openFile(`/invoices/${bill.id}/pdf`).catch((err) => message.error(apiError(err).message))
+      if (!editing) openFile(`/invoices/${bill.id}/pdf`, { paper: getPaper() }).catch((err) => message.error(apiError(err).message))
     },
   })
 
@@ -234,6 +235,7 @@ export default function InvoicesPage() {
       newButtons={[{ label: 'Create bill' }]}
       filters={[{ param: 'customer_id', placeholder: 'All customers', options: optionsOf(lookups.customers) }]}
       printUrl={(d) => `/invoices/${d.id}/pdf`}
+      thermalPrint
       expandedRender={(d) => <Lines inv={d} />}
       modalWidth={980}
     />

@@ -1,4 +1,5 @@
 import datetime as dt
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
 
@@ -64,7 +65,8 @@ def void_invoice(invoice_id: int, data: s.VoidIn, db: DB, user: CurrentUser, _=D
 
 
 @router.get("/{invoice_id}/pdf", dependencies=[READ])
-def download_pdf(invoice_id: int, db: DB):
+def download_pdf(invoice_id: int, db: DB, paper: Literal["a5", "80mm", "58mm"] = "a5"):
+    """`a5` = the normal printer (the bill itself prints on A4); 80mm / 58mm = a thermal roll."""
     from app.modules.reports import documents
 
-    return documents.invoice_pdf(db, invoice_id)
+    return documents.invoice_pdf(db, invoice_id, paper)

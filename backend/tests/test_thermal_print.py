@@ -37,9 +37,9 @@ def test_challan_and_voucher_on_80mm_and_58mm(world):
     v = world.c.get(f"/api/v1/payments/{d['receipt_id']}/pdf", params={"paper": "80mm"}, headers=world.h)
     assert v.status_code == 200 and len(media_boxes(v.content)) == 1
 
-    # A5 is still the default; an unknown paper is rejected
+    # A5 (portrait, like the shop's bill book) is still the default; an unknown paper is rejected
     a5 = world.c.get(f"/api/v1/deliveries/{d['id']}/pdf", headers=world.h)
-    assert abs(media_boxes(a5.content)[0][0] / MM - 210) < 1
+    assert abs(media_boxes(a5.content)[0][0] / MM - 148) < 1
     assert world.c.get(f"/api/v1/deliveries/{d['id']}/pdf", params={"paper": "A4"}, headers=world.h).status_code == 422
 
 

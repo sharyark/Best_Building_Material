@@ -11,8 +11,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from app.core.config import get_settings
 from app.core.money import money, qty
+from app.modules.reports.printing import BLUE, WATERMARK_CSS, fonts_css, header_html, watermark_html
 from app.modules.reports.table import ReportTable, drcr_label, fmt_cell
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -97,7 +97,7 @@ def to_csv(table: ReportTable) -> bytes:
 
 
 PDF_CSS = """
-@page { size: A4 %s; margin: 14mm 12mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #666; } }
+@page { size: A4 %(orientation)s; margin: 14mm 12mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #666; } }
 body { font-family: DejaVu Sans, Arial, sans-serif; font-size: 9pt; color: #111; }
 h1 { font-size: 15pt; margin: 0 0 2px; } h2 { font-size: 10pt; margin: 0 0 8px; color: #555; font-weight: normal; }
 .biz { font-size: 9pt; color: #555; margin-bottom: 6px; }
@@ -107,6 +107,13 @@ td { padding: 3px 6px; border-bottom: 1px solid #ddd; vertical-align: top; }
 td.num, th.num { text-align: right; white-space: nowrap; }
 tr.total td { font-weight: bold; border-top: 2px solid #333; background: #f3f3f3; }
 .meta { margin-top: 10px; font-size: 8.5pt; color: #444; }
+.hdr { direction: rtl; text-align: center; font-family: 'BBM Naskh', 'DejaVu Sans', sans-serif; margin-bottom: 8px; }
+.brand { display: flex; justify-content: center; align-items: center; gap: 8px; }
+.name { font-family: 'BBM Nastaliq'; color: %(blue)s; font-size: 22pt; line-height: 1.6; }
+.logo { width: 15mm; } .place { font-family: 'BBM Nastaliq'; color: %(blue)s; font-size: 9pt; margin-top: 4px; }
+.tagline { border: 1px solid %(blue)s; border-radius: 6px; padding: 2px 8px; margin: 5px 0; font-size: 8.5pt; }
+.phones { display: inline-block; background: %(blue)s; color: #fff; border-radius: 12px; padding: 1px 14px; font-weight: bold; }
+.ltr { direction: ltr; unicode-bidi: embed; }
 """
 
 NUMERIC_TYPES = {"money", "qty", "int", "drcr", "percent"}
@@ -128,10 +135,12 @@ def to_pdf(table: ReportTable) -> bytes:
     if table.totals:
         body += tr(table.totals, "total")
     orientation = "landscape" if len(table.columns) > 6 else "portrait"
+    # The shop's printed header (as on challans and bills) above the report.
+    css = fonts_css() + PDF_CSS % {"orientation": orientation, "blue": BLUE} + WATERMARK_CSS % (110, 55, 27.5)
     subtitle = f"<h2>{esc(table.subtitle)}</h2>" if table.subtitle else ""
     doc = (
-        f"<html><head><meta charset='utf-8'><style>{PDF_CSS % orientation}</style></head><body>"
-        f"<div class='biz'>{esc(get_settings().business_name)}</div><h1>{esc(table.title)}</h1>{subtitle}"
+        f"<html><head><meta charset='utf-8'><style>{css}</style></head><body>"
+        f"{watermark_html()}{header_html()}<h1>{esc(table.title)}</h1>{subtitle}"
         f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></body></html>"
     )
     # Imported here so the API still starts where WeasyPrint's native libs are missing (e.g. Windows without GTK).

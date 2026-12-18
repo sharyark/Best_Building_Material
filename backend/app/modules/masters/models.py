@@ -40,6 +40,8 @@ class Material(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
+    # Shown on printed challans and bills instead of `name`, so every customer can read them (e.g. چراٹ سیمنٹ).
+    name_ur: Mapped[str | None] = mapped_column(String(100), nullable=True)
     unit: Mapped[str] = mapped_column(String(10))
     default_sale_rate: Mapped[Decimal] = mapped_column(Money, default=0)
     default_purchase_rate: Mapped[Decimal] = mapped_column(Money, default=0)
