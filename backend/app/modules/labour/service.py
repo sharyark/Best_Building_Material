@@ -146,6 +146,13 @@ def preview(db: Session, staff_id: int, period_from: dt.date, period_to: dt.date
             Delivery.loader_pay,
             [Delivery.loader_driver_id == staff_id, Delivery.delivered.is_(True)],
         ),
+        # A trolley the driver filled by hand himself, when the munshi gave him extra for it.
+        (
+            Delivery,
+            case((Delivery.hand_fill_pay > 0, Delivery.trips), else_=0),
+            Delivery.hand_fill_pay,
+            [Delivery.driver_id == staff_id, Delivery.delivered.is_(True)],
+        ),
         (Purchase, Purchase.trips, Purchase.trip_pay, [Purchase.driver_id == staff_id, Purchase.transport_by == "own"]),
         (Rental, Rental.trips, Rental.trip_pay, [Rental.operator_id == staff_id]),
     ]

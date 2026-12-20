@@ -49,6 +49,8 @@ class Delivery(Base, TimestampMixin, TxnMixin):
     loader_driver_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("staff.id"), nullable=True)
     loader_trips: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     loader_pay: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    # A hand-filled trolley that the tractor's own driver loaded: an extra sum the munshi types, owed to that driver.
+    hand_fill_pay: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
     invoice_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("invoices.id"), nullable=True)
     # Money the customer paid on the spot, entered with the challan as a normal receipt.
     receipt_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("payments.id"), nullable=True)

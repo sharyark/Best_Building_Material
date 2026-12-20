@@ -81,7 +81,8 @@ export interface RateCard {
   rate: Decimal
   effective_from: string
 }
-export type VehicleType = 'tractor_trolley' | 'dumper' | 'loader'
+/** `loader` = the loader rickshaw that delivers; `filler` = the bucket loader that only fills trolleys at the yard. */
+export type VehicleType = 'tractor_trolley' | 'dumper' | 'loader' | 'filler'
 export interface Vehicle {
   id: number
   type: VehicleType
@@ -180,6 +181,8 @@ export interface Delivery extends DocBase {
   loader_driver_id: number | null
   loader_trips: number
   loader_pay: Decimal
+  /** Hand fill: extra pay for the challan's own driver who loaded the trolley himself. */
+  hand_fill_pay: Decimal
   invoice_id: number | null
   receipt_id: number | null
   delivered: boolean

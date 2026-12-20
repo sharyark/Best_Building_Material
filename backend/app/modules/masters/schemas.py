@@ -8,7 +8,7 @@ from app.core.types import MoneyIn, PositiveMoney, PositiveQty
 
 PartyType = Literal["customer", "supplier", "both"]
 Unit = Literal["trolley", "cft", "ton", "bag", "piece", "brass"]
-VehicleType = Literal["tractor_trolley", "dumper", "loader"]
+VehicleType = Literal["tractor_trolley", "dumper", "loader", "filler"]
 StaffRole = Literal["driver", "operator", "labour", "helper", "munshi"]
 WageType = Literal["monthly", "daily", "per_trip"]
 

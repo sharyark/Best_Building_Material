@@ -62,6 +62,7 @@ def test_bucket_uses_its_own_rate(world):
     set_loads(world, bucket_qty="0.25", bucket_rate="900")
     d = challan(world, "4", load_unit="bucket")
     assert d["sale_rate"] == "900.00" and Decimal(d["sale_amount"]) == 3600 and Decimal(d["stock_qty"]) == 1
+    assert d["unit"] == "loader"  # printed as a loader-rickshaw load, never "bucket"
     assert_books_balance(world)
 
 
@@ -180,7 +181,7 @@ def test_loose_second_material_counted_in_buckets_on_a_loader(world):
                 items=[{"material_id": c["id"], "qty": "2", "load_unit": "bucket"}])  # fmt: skip
     # 2 buckets of crush = half a trolley out of the yard, priced per bucket (4600 x 0.25)
     item = d["items"][0]
-    assert item["unit"] == "bucket" and Decimal(item["stock_qty"]) == Decimal("0.5")
+    assert item["unit"] == "loader" and Decimal(item["stock_qty"]) == Decimal("0.5")
     assert item["rate"] == "1150.00" and Decimal(d["extra_amount"]) == 2300
     assert Decimal(stock_of(world, c["id"])["qty_on_hand"]) == Decimal("9.5")
     margin = next(r for r in world.get("/reports/material-margin")["rows"] if r["material"] == "Crush")

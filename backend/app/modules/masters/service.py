@@ -159,7 +159,7 @@ def load_factor(material: Material, load_unit: str | None) -> Decimal:
         return Decimal(1)
     factor = material.dumper_qty if load_unit == "dumper" else material.bucket_qty
     if not factor:
-        what = "dumper" if load_unit == "dumper" else "loader bucket"
+        what = "dumper" if load_unit == "dumper" else "loader"
         raise DomainError(
             f"{material.name} has no {what} size yet. Set how much one {what} holds in Masters > Materials.",
             code="LOAD_SIZE_MISSING",

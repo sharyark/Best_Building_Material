@@ -44,7 +44,7 @@ function RentalFormView({ doc, onDone }: DocFormProps<Rental, undefined>) {
   const tripPay = useTripPay({ driverId: operatorId, trips, setTripPay, editing: Boolean(doc) })
   const sites = lookups.sites.filter((s) => s.party_id === customerId)
   const save = useSave<object>(doc ? 'put' : 'post', doc ? `/rentals/${doc.id}` : '/rentals', { successMessage: 'Rental saved', onSuccess: onDone })
-  const machines = lookups.vehicles.filter((v) => v.type === 'loader' || v.type === 'dumper' || v.type === 'tractor_trolley')
+  const machines = lookups.vehicles.filter((v) => v.type === 'loader' || v.type === 'filler' || v.type === 'dumper' || v.type === 'tractor_trolley')
 
   return (
     <DocFormShell

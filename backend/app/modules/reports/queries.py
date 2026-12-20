@@ -286,6 +286,8 @@ def trip_money(db: Session, staff: Staff, date_from: dt.date, date_to: dt.date) 
             Delivery.loader_pay,
             [Delivery.delivered.is_(True)],
         ),
+        # trolleys the driver filled by hand himself, for extra pay
+        (Delivery, Delivery.driver_id, Delivery.trips, Delivery.hand_fill_pay, [Delivery.delivered.is_(True)]),
         (Purchase, Purchase.driver_id, Purchase.trips, Purchase.trip_pay, [Purchase.transport_by == "own"]),
         (Rental, Rental.operator_id, Rental.trips, Rental.trip_pay, []),
     ):
@@ -1182,7 +1184,8 @@ def challan_register(
                 "paid_now": paid.get(d.receipt_id),
                 "vehicle": vehicle.get(d.vehicle_id, ""),
                 "driver": staff.get(d.driver_id, ""),
-                "loading": {"bucket": "Bucket", "hand": "Hand"}.get(d.loading or "", ""),
+                "loading": {"bucket": "Bucket", "hand": "Hand"}.get(d.loading or "", "")
+                + (f" (driver +{fmt_money(d.hand_fill_pay)})" if d.hand_fill_pay else ""),
                 "loader_driver": staff.get(d.loader_driver_id, ""),
                 "status": "Void"
                 if d.status == "void"

@@ -8,7 +8,8 @@ from app.core.db import Base, BigIntFK, BigIntPK, Money, Qty, TimestampMixin
 
 PARTY_TYPES = ("customer", "supplier", "both")
 UNITS = ("trolley", "cft", "ton", "bag", "piece", "brass")
-VEHICLE_TYPES = ("tractor_trolley", "dumper", "loader")
+# "loader" is the loader rickshaw that delivers; "filler" is the bucket loader that only fills trolleys at the yard.
+VEHICLE_TYPES = ("tractor_trolley", "dumper", "loader", "filler")
 STAFF_ROLES = ("driver", "operator", "labour", "helper", "munshi")
 WAGE_TYPES = ("monthly", "daily", "per_trip")
 

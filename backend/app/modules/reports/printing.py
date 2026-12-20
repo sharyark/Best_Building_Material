@@ -18,7 +18,7 @@ SAND = "#d9a441"
 
 UNIT_UR = {
     "trolley": "ٹرالی", "bag": "بوری", "piece": "عدد", "cft": "مکعب فٹ", "ton": "ٹن", "brass": "براس",
-    "dumper": "ڈمپر", "bucket": "بکٹ", "hour": "گھنٹے", "day": "دن", "trip": "ٹرپ",
+    "dumper": "ڈمپر", "loader": "لوڈر", "bucket": "لوڈر", "hour": "گھنٹے", "day": "دن", "trip": "ٹرپ",
 }  # fmt: skip
 MODE_UR = {"cash": "نقد", "bank": "بینک", "cheque": "چیک", "online": "آن لائن"}
 
