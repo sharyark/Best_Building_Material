@@ -44,6 +44,9 @@ export const deliverySchema = z.object({
   loader_vehicle_id: optionalId,
   loader_driver_id: optionalId,
   loader_pay: optionalMoney,
+  /** UI only: the challan's driver filled the trolley by hand himself, for an extra sum. */
+  hand_paid: z.boolean().default(false),
+  hand_fill_pay: optionalMoney,
   notes: z.string().max(500).optional().or(z.literal('')),
   load_size: z.enum(['full', 'half']).default('full'),
   /** Any number of materials added on top (half a trolley of crush, cement bags...). A row with no material is ignored. */
@@ -68,6 +71,7 @@ export const deliverySchema = z.object({
     ctx.addIssue({ code: 'custom', path: [group ? 'material_id' : 'material_pick'], message: group ? 'Pick the type' : 'Required' })
   }
   if (v.loading === 'bucket' && !v.loader_driver_id) ctx.addIssue({ code: 'custom', path: ['loader_driver_id'], message: 'Pick the loader driver' })
+  if (v.loading === 'hand' && v.hand_paid && v.driver_id && !(Number(v.hand_fill_pay) > 0)) ctx.addIssue({ code: 'custom', path: ['hand_fill_pay'], message: 'Enter how much the driver gets' })
   if (v.pay !== 'credit' && !v.money_account_id) ctx.addIssue({ code: 'custom', path: ['money_account_id'], message: 'Pick cash or bank' })
   if (v.pay === 'part' && !(Number(v.paid_amount) > 0)) ctx.addIssue({ code: 'custom', path: ['paid_amount'], message: 'Enter the amount received' })
   v.extras.forEach((row, i) => {

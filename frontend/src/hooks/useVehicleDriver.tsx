@@ -12,14 +12,16 @@ import { usePermission } from '@/hooks/usePermission'
  * Only when it has none, or he is marked absent that day, may the munshi pick a free driver (one not linked to
  * any vehicle); that pick becomes the vehicle's driver for the rest of the day. With no free driver left, the
  * list offers to add a temporary one. The server applies the same rule.
+ * With `free` (the loader driver of a bucket fill) the vehicle's driver is only suggested: any driver may be picked.
  */
-export function useVehicleDriver({ vehicleId, date, driverId, setDriver, editing, role = 'driver' }: {
+export function useVehicleDriver({ vehicleId, date, driverId, setDriver, editing, role = 'driver', free = false }: {
   vehicleId: number | null | undefined
   date: string | undefined
   driverId: number | null | undefined
   setDriver: (id: number | null) => void
   editing: boolean
   role?: 'driver' | 'operator'
+  free?: boolean
 }) {
   const lookups = useLookups()
   const canAdd = usePermission('masters.write')
@@ -28,25 +30,31 @@ export function useVehicleDriver({ vehicleId, date, driverId, setDriver, editing
   const picked = useRef(editing)
   const { data, isPlaceholderData } = useGet<DriverSuggestion>(`/masters/vehicles/${vehicleId}/driver`, { on: date }, { enabled: Boolean(vehicleId) })
   const current = vehicleId && !isPlaceholderData ? data : undefined
-  const locked = Boolean(current?.locked)
+  const locked = !free && Boolean(current?.locked)
 
   useEffect(() => {
     if (!current || current.driver_id === (driverId ?? null)) return
     // A locked vehicle overrides an earlier pick (e.g. the date moved to a day its driver is present), except in
     // an edit that keeps its vehicle: that keeps its saved driver even if Masters has changed since.
-    if (!picked.current || (current.locked && !editing)) setDriver(current.driver_id)
-  }, [current, driverId, setDriver, editing])
+    if (!picked.current || (locked && !editing)) setDriver(current.driver_id)
+  }, [current, driverId, setDriver, editing, locked])
 
   const options = useMemo(() => {
+    if (free) return optionsOf(lookups.drivers)
     const allowed = new Set(current?.allowed_driver_ids ?? [])
     // The current value stays listed so a saved or just-added driver still shows by name.
     return optionsOf(lookups.drivers.filter((s) => allowed.has(s.id) || s.id === driverId))
-  }, [lookups.drivers, current, driverId])
+  }, [lookups.drivers, current, driverId, free])
 
   const name = (id: number | null | undefined) => (id ? lookups.staffById.get(id)?.name ?? '' : '')
   const noneFree = Boolean(current && !locked && current.allowed_driver_ids.length === 0)
   let hint: React.ReactNode = null
-  if (current && locked) hint = driverId === current.regular_driver_id ? 'Vehicle\'s own driver (change in Masters > Staff)' : 'Saved driver kept for this edit'
+  if (free) {
+    const own = current?.regular_driver_id
+    if (own && driverId === own) hint = 'Its own driver; pick another if someone else filled it'
+    else if (own && driverId) hint = `Filled by someone else today (own driver: ${name(own)})`
+    else if (!driverId) hint = 'Pick who worked the bucket'
+  } else if (current && locked) hint = driverId === current.regular_driver_id ? 'Vehicle\'s own driver (change in Masters > Staff)' : 'Saved driver kept for this edit'
   else if (current && vehicleId) {
     const why = current.regular_absent ? `${name(current.regular_driver_id)} is absent on this day` : 'This vehicle has no driver of its own'
     if (driverId && driverId === current.driver_id && current.source === 'today') hint = 'Driving this vehicle today'
@@ -59,9 +67,9 @@ export function useVehicleDriver({ vehicleId, date, driverId, setDriver, editing
     /** Spread onto the driver EntitySelect. */
     selectProps: {
       options,
-      disabled: !vehicleId || (locked && driverId === current?.regular_driver_id),
-      placeholder: vehicleId ? (noneFree ? 'No free driver' : 'Select driver') : 'Pick vehicle first',
-      onAdd: canAdd && noneFree ? (typed: string) => setAdding(typed) : undefined,
+      disabled: free ? false : !vehicleId || (locked && driverId === current?.regular_driver_id),
+      placeholder: free || vehicleId ? (noneFree && !free ? 'No free driver' : 'Select driver') : 'Pick vehicle first',
+      onAdd: canAdd && (noneFree || free) ? (typed: string) => setAdding(typed) : undefined,
       addLabel: `New temporary ${role}`,
       notFoundContent: noneFree ? `No free ${role}: every one is linked to a vehicle` : undefined,
     },

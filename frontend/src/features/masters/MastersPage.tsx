@@ -80,7 +80,7 @@ function Materials() {
     { title: 'Default sale rate', dataIndex: 'default_sale_rate', align: 'right', render: (v) => <Money value={v} /> },
     { title: 'Default purchase rate', dataIndex: 'default_purchase_rate', align: 'right', render: (v) => <Money value={v} /> },
     { title: '1 dumper', render: (_, m) => (m.dumper_qty ? `${formatQty(m.dumper_qty)} ${m.unit}` : '') },
-    { title: '1 bucket', render: (_, m) => (m.bucket_qty ? `${formatQty(m.bucket_qty)} ${m.unit}` : '') },
+    { title: '1 loader', render: (_, m) => (m.bucket_qty ? `${formatQty(m.bucket_qty)} ${m.unit}` : '') },
     { title: '1 trip carries', render: (_, m) => (m.per_trip ? `${formatQty(m.per_trip)} ${m.unit}` : '') },
   ]
   const fields: FieldSpec[] = [
@@ -93,24 +93,29 @@ function Materials() {
     { name: 'hsn_code', label: 'HSN code (tax)', kind: 'text' },
     { name: 'dumper_qty', label: 'One full dumper holds (in this unit)', kind: 'qty', hint: 'For sand, crush, gravel: e.g. 3 trolleys. Leave empty if not sold by dumper.' },
     { name: 'dumper_rate', label: 'Sale rate per full dumper', kind: 'money', hint: 'Leave empty to use the unit rate x dumper size.' },
-    { name: 'bucket_qty', label: 'One loader bucket holds (in this unit)', kind: 'qty', hint: 'e.g. 0.25 trolley. Leave empty if not sold by bucket.' },
-    { name: 'bucket_rate', label: 'Sale rate per bucket', kind: 'money', hint: 'Leave empty to use the unit rate x bucket size.' },
+    { name: 'bucket_qty', label: 'One loader rickshaw load holds (in this unit)', kind: 'qty', hint: 'e.g. 0.25 trolley. Leave empty if not sold by loader.' },
+    { name: 'bucket_rate', label: 'Sale rate per loader load', kind: 'money', hint: 'Leave empty to use the unit rate x loader size.' },
     { name: 'per_trip', label: 'One trip carries (bags / pieces)', kind: 'qty', hint: 'For blocks, cement: e.g. 1000 blocks or 100 bags. A challan of 2000 blocks then counts 2 driver trips. Leave empty for one trip per challan.' },
   ]
   return <CrudTable<Material & Record<string, unknown>> endpoint="/masters/materials" entityName="Material" columns={columns as never} fields={fields} defaults={{ unit: 'trolley', default_sale_rate: '0', default_purchase_rate: '0' }} />
 }
 
 function Vehicles() {
-  const types = [{ value: 'tractor_trolley', label: 'Tractor-trolley' }, { value: 'dumper', label: 'Dumper' }, { value: 'loader', label: 'Loader' }]
+  const types = [
+    { value: 'tractor_trolley', label: 'Tractor-trolley' },
+    { value: 'dumper', label: 'Dumper' },
+    { value: 'loader', label: 'Loader rickshaw' },
+    { value: 'filler', label: 'Bucket filler (loader)' },
+  ]
   const columns: ColumnsType<Vehicle> = [
     { title: 'Name', dataIndex: 'name' },
-    { title: 'Type', dataIndex: 'type', render: (v: string) => v.replace('_', ' ') },
+    { title: 'Type', dataIndex: 'type', render: (v: string) => types.find((t) => t.value === v)?.label ?? v },
     { title: 'Reg. no.', dataIndex: 'reg_no' },
     { title: 'Meter', dataIndex: 'meter_type' },
   ]
   const fields: FieldSpec[] = [
     { name: 'name', label: 'Name (e.g. Tractor-1)', kind: 'text', required: true },
-    { name: 'type', label: 'Type', kind: 'select', required: true, options: types },
+    { name: 'type', label: 'Type', kind: 'select', required: true, options: types, hint: 'Bucket filler: the loader that fills trolleys at the yard; its driver earns a trip per trolley.' },
     { name: 'reg_no', label: 'Registration no.', kind: 'text' },
     { name: 'capacity', label: 'Capacity', kind: 'qty' },
     { name: 'meter_type', label: 'Meter', kind: 'select', required: true, options: [{ value: 'km', label: 'Kilometres' }, { value: 'hours', label: 'Hours' }] },

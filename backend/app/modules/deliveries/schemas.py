@@ -71,6 +71,8 @@ class DeliveryIn(EditableIn):
     loader_vehicle_id: int | None = None
     loader_driver_id: int | None = None
     loader_pay: MoneyIn | None = None
+    # Hand fill only, optional: extra pay for the challan's own driver when he loaded the trolley himself.
+    hand_fill_pay: MoneyIn = Decimal("0")
     notes: str | None = None
     # The UI asks "yard has only X, continue?"; confirming sends true.
     allow_negative_stock: bool = False
@@ -119,6 +121,7 @@ class DeliveryOut(EditInfoOut):
     loader_driver_id: int | None
     loader_trips: int
     loader_pay: Decimal
+    hand_fill_pay: Decimal
     invoice_id: int | None
     receipt_id: int | None
     journal_id: int | None

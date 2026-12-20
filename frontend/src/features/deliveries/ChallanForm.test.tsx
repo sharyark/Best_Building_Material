@@ -23,7 +23,7 @@ const delivery: Delivery = {
   vehicle_id: null, driver_id: null, trips: 1, trip_pay: '0.00', invoice_id: null, journal_id: 1, status: 'active', void_reason: null, notes: null,
   load_unit: null, load_size: 'full', stock_qty: '5.000', items: [],
   extra_amount: '0.00', extra_cost_amount: '0.00', receipt_id: null, delivered: true, delivered_at: null,
-  loading: null, loader_vehicle_id: null, loader_driver_id: null, loader_trips: 0, loader_pay: '0.00',
+  loading: null, loader_vehicle_id: null, loader_driver_id: null, loader_trips: 0, loader_pay: '0.00', hand_fill_pay: '0.00',
 }
 
 function ok(config: InternalAxiosRequestConfig, data: unknown) {
@@ -35,6 +35,10 @@ function fail(config: InternalAxiosRequestConfig, status: number, data: unknown)
 }
 
 let khataBalance = '0.00'
+/** Vehicles beyond the one loader rickshaw (Loader-1, id 7) that every test has. */
+let moreVehicles: Record<string, unknown>[] = []
+/** Staff beyond Gulzar (id 8, Loader-1's own operator). */
+let moreStaff: Record<string, unknown>[] = []
 const posts: Record<string, unknown>[] = []
 
 function setup(putResponses: ((c: InternalAxiosRequestConfig) => Promise<unknown>)[]) {
@@ -61,9 +65,11 @@ function setup(putResponses: ((c: InternalAxiosRequestConfig) => Promise<unknown
       posts.push(JSON.parse(String(config.data)))
       return ok(config, { ...delivery, receipt_id: 77 })
     }
-    if (url === '/masters/vehicles') return ok(config, page([{ id: 7, type: 'loader', name: 'Loader-1', reg_no: null, capacity: null, meter_type: 'hours', is_active: true }]))
-    if (url === '/masters/staff') return ok(config, page([{ id: 8, name: 'Gulzar', phone: null, role: 'operator', wage_type: 'monthly', wage_amount: '20000', trip_rate: '100', default_vehicle_id: 7, account_id: 80, is_active: true }]))
-    if (url === '/masters/vehicles/7/driver')
+    if (url === '/masters/vehicles') return ok(config, page([{ id: 7, type: 'loader', name: 'Loader-1', reg_no: null, capacity: null, meter_type: 'hours', is_active: true }, ...moreVehicles]))
+    if (url === '/masters/staff') return ok(config, page([{ id: 8, name: 'Gulzar', phone: null, role: 'operator', wage_type: 'monthly', wage_amount: '20000', trip_rate: '100', default_vehicle_id: 7, account_id: 80, is_active: true }, ...moreStaff]))
+    if (url === '/masters/vehicles/12/driver')
+      return ok(config, { driver_id: 9, regular_driver_id: 9, allowed_driver_ids: [9], locked: true })
+    if (url === '/masters/vehicles/7/driver' || url === '/masters/vehicles/11/driver')
       return ok(config, { driver_id: 8, regular_driver_id: 8, allowed_driver_ids: [8], locked: true })
     if (url.startsWith('/masters/')) return ok(config, page([]))
     if (url === '/stock') return ok(config, [{ material_id: 2, material_name: 'Rait', unit: 'trolley', qty_on_hand: '2.000', avg_cost: '2000', value: '4000' }])
@@ -175,16 +181,58 @@ describe('ChallanForm loads', () => {
     api.defaults.adapter = original
   })
 
-  it('half trolley halves the total and stock needed, and sends the number of loads', async () => {
+  it('half trolley shows half the quantity, halves the total, and sends the number of loads', async () => {
     const puts = setup([(c) => ok(c, { ...delivery, load_size: 'half' })])
     const onSaved = renderForm()
     await screen.findByText(/Yard stock: 7/)
     await userEvent.click(screen.getByText('Half'))
+    // 5 trolleys as half loads = 2.5 trolley on the challan, still 5 trips
+    expect(screen.getByLabelText('Trolleys')).toHaveValue('2.5')
+    expect(screen.getByText('0.5 = half a trolley')).toBeInTheDocument()
     expect(await screen.findByText(/7,500\.00|7500\.00/)).toBeInTheDocument()
     await saveChanges()
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    expect(puts[0]).toMatchObject({ qty: '5.000', load_size: 'half', load_unit: null, items: [] })
+    expect(puts[0]).toMatchObject({ qty: '5', load_size: 'half', load_unit: null, items: [] })
   })
+
+  it('a new half load: quantity 0.5, the first loose material added is the other half, the next is typed', async () => {
+    setup([])
+    renderForm(vi.fn(), null)
+    await userEvent.click(screen.getByLabelText('Customer'))
+    await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
+    await userEvent.click(screen.getByLabelText('Material'))
+    await userEvent.click((await screen.findAllByTitle('Rait (trolley)'))[0])
+    await userEvent.click(screen.getByText('Half'))
+    expect(screen.getByLabelText('Trolleys')).toHaveValue('0.5')
+    await userEvent.click(screen.getByText('+ Additional material'))
+    await userEvent.click(screen.getByLabelText('Additional material'))
+    await userEvent.click((await screen.findAllByTitle('Crush (trolley)')).pop()!)
+    expect(await screen.findByLabelText('Crush (trolleys)')).toHaveValue('0.5')
+    await userEvent.click(screen.getByText('+ Additional material'))
+    await userEvent.click(screen.getAllByLabelText('Additional material')[1])
+    const open = await waitFor(() => {
+      const el = [...document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')].pop()
+      expect(el && within(el).queryByTitle('Cement (bag)')).toBeTruthy()
+      return el!
+    })
+    await userEvent.click(within(open).getByTitle('Cement (bag)'))
+    expect(await screen.findByLabelText('Cement (bags)')).toHaveValue('')
+    await userEvent.type(screen.getByLabelText('Cement (bags)'), '10')
+    // half rait 1500 + half crush 2300 + 10 bags 15000
+    await waitFor(() => expect(screen.getByText(/^Total:/).textContent).toMatch(/18,800/))
+    // back to a full load: the quantity doubles and the other half is typed again
+    await userEvent.click(screen.getByText('Full'))
+    expect(screen.getByLabelText('Trolleys')).toHaveValue('1')
+    expect(screen.getByLabelText('Crush (trolleys)')).toHaveValue('')
+    await userEvent.click(screen.getByText('Half'))
+    expect(screen.getByLabelText('Crush (trolleys)')).toHaveValue('0.5')
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ qty: '1', load_size: 'half', trips: null, items: [
+      { kind: 'extra', material_id: 4, qty: '0.5', load_unit: null },
+      { kind: 'extra', material_id: 3, qty: '10', load_unit: null },
+    ] })
+  }, 30_000)
 
   it('half and half: there is no separate Other half, half a trolley of crush is added like any material', async () => {
     const puts = setup([(c) => ok(c, delivery)])
@@ -194,7 +242,7 @@ describe('ChallanForm loads', () => {
     await userEvent.click(screen.getByText('+ Additional material'))
     await userEvent.click(screen.getByLabelText('Additional material'))
     await userEvent.click(await screen.findByTitle('Crush (trolley)'))
-    await userEvent.type(await screen.findByLabelText('Crush (trolleys)'), '0.5')
+    expect(await screen.findByLabelText('Crush (trolleys)')).toHaveValue('0.5')
     await waitFor(() => expect((screen.getByLabelText(/Crush rate \(per trolley\)/) as HTMLInputElement).value).toBe('4600'))
     // half rait 1500 + half a trolley of crush 2300
     await waitFor(() => expect(screen.getByText(/^Total:/).textContent).toMatch(/3,800/))
@@ -203,11 +251,11 @@ describe('ChallanForm loads', () => {
     expect(puts[0]).toMatchObject({ qty: '1', load_size: 'half', items: [{ kind: 'extra', material_id: 4, qty: '0.5', rate: '4600', load_unit: null }] })
   }, 20_000)
 
-  it.each(['Tractor', 'Loader'])('adds bags to counted blocks on a %s', async (vehicle) => {
+  it.each(['Tractor', 'Loader rickshaw'])('adds bags to counted blocks on a %s', async (vehicle) => {
     const puts = setup([(c) => ok(c, delivery)])
     const onSaved = renderForm(vi.fn(), { ...delivery, material_id: 6, unit: 'piece', qty: '200', stock_qty: '200', sale_rate: '92' })
     await userEvent.click(await screen.findByText('+ Additional material'))
-    if (vehicle === 'Loader') await userEvent.click(screen.getByText('Loader'))
+    if (vehicle !== 'Tractor') await userEvent.click(screen.getByText('rickshaw'))
     await userEvent.click(screen.getByLabelText('Additional material'))
     await userEvent.click(await screen.findByTitle('Cement (bag)'))
     await userEvent.type(await screen.findByLabelText(/Cement \(bags\)/), '5')
@@ -249,20 +297,24 @@ describe('ChallanForm loads', () => {
     expect(puts[0]).toMatchObject({ items: [{ material_id: 4, qty: '0.5', rate: '4600', load_unit: null }] })
   }, 15_000)
 
-  it('on a loader a loose additional material is counted in buckets', async () => {
+  it('on a loader rickshaw a loose additional material is counted in loaders', async () => {
     const puts = setup([(c) => ok(c, delivery)])
     renderForm(vi.fn(), { ...delivery, material_id: 6, unit: 'piece', qty: '200', stock_qty: '200', sale_rate: '92' })
     await userEvent.click(await screen.findByText('+ Additional material'))
-    await userEvent.click(screen.getByText('Loader'))
+    await userEvent.click(screen.getByText('rickshaw'))
     await userEvent.click(screen.getByLabelText('Additional material'))
-    await userEvent.click(await screen.findByTitle('Crush (trolley)'))
-    await userEvent.type(await screen.findByLabelText('Crush (buckets)'), '2')
+    // on a loader challan loose material is listed by the loader, bags and pieces in their own unit
+    expect(await screen.findByTitle('Cement (bag)')).toBeInTheDocument()
+    expect(screen.queryByTitle('Crush (trolley)')).not.toBeInTheDocument()
+    expect(screen.getByTitle('Rait (loader)')).toBeInTheDocument()
+    await userEvent.click(await screen.findByTitle('Crush (loader)'))
+    await userEvent.type(await screen.findByLabelText('Crush (loaders)'), '2')
     // back on the tractor the same number would mean trolleys, so it is cleared
     await userEvent.click(screen.getByText('Tractor'))
     expect(await screen.findByLabelText('Crush (trolleys)')).toHaveValue('')
-    await userEvent.click(screen.getByText('Loader'))
-    await userEvent.type(await screen.findByLabelText('Crush (buckets)'), '2')
-    expect(await screen.findByText(/1 bucket = 0\.25 trolley/)).toBeInTheDocument()
+    await userEvent.click(screen.getByText('rickshaw'))
+    await userEvent.type(await screen.findByLabelText('Crush (loaders)'), '2')
+    expect(await screen.findByText(/1 loader = 0\.25 trolley/)).toBeInTheDocument()
     await saveChanges()
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0]).toMatchObject({ items: [{ material_id: 4, qty: '2', load_unit: 'bucket' }] })
@@ -272,11 +324,12 @@ describe('ChallanForm loads', () => {
     const puts = setup([(c) => ok(c, delivery)])
     renderForm(vi.fn(), { ...delivery, load_unit: 'dumper', unit: 'dumper', qty: '1.000', stock_qty: '3.000', sale_rate: '9000.00' })
     await screen.findByText(/1 dumper = 3 trolley/)
+    expect(screen.getByText(/about 1 dumper;/)).toBeInTheDocument()  // 5 trolley in the yard
     await userEvent.click(screen.getByText('Half'))
     await userEvent.click(screen.getByText('+ Additional material'))
     await userEvent.click(screen.getByLabelText('Additional material'))
-    await userEvent.click(await screen.findByTitle('Crush (trolley)'))
-    await userEvent.type(await screen.findByLabelText('Crush (dumpers)'), '0.5')
+    await userEvent.click(await screen.findByTitle('Crush (dumper)'))
+    expect(await screen.findByLabelText('Crush (dumpers)')).toHaveValue('0.5')
     expect(await screen.findByLabelText(/Crush rate \(per dumper\)/)).toBeInTheDocument()
     await saveChanges()
     await waitFor(() => expect(puts).toHaveLength(1))
@@ -290,7 +343,7 @@ describe('ChallanForm loads', () => {
     await userEvent.click(screen.getByText('+ Additional material'))
     await userEvent.click(screen.getByLabelText('Additional material'))
     await userEvent.click(await screen.findByTitle('Crush (trolley)'))
-    await userEvent.type(await screen.findByLabelText('Crush (trolleys)'), '0.5')
+    expect(await screen.findByLabelText('Crush (trolleys)')).toHaveValue('0.5')
     await userEvent.click(screen.getByText('+ Additional material'))
     const second = screen.getAllByLabelText('Additional material')[1]
     await userEvent.click(second)
@@ -463,6 +516,8 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
   afterEach(() => {
     api.defaults.adapter = original
     localStorage.clear()
+    moreVehicles = []
+    moreStaff = []
   })
 
   async function fillTrolleys(n: string) {
@@ -473,13 +528,11 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     await userEvent.type(screen.getByLabelText('Trolleys'), n)
   }
 
-  it('bucket fill picks the loader and its driver and pays one trip per trolley', async () => {
+  it('loose material is bucket-filled by itself: the loader and its driver are picked, one trip per trolley', async () => {
     setup([])
     renderForm(vi.fn(), null)
     await fillTrolleys('3')
-    expect(screen.queryByLabelText('Loader driver')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByText('Bucket'))
-    // the only loader is chosen and its own driver filled in
+    // the only loader is chosen and its own driver filled in, without touching the fill choice
     await waitFor(() => expect(screen.getByLabelText('Trip pay (loader driver)')).toHaveValue('300.00'))
     expect(screen.getByText(/^3 trips × .*100/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
@@ -487,7 +540,7 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     expect(posts[0]).toMatchObject({ loading: 'bucket', loader_vehicle_id: 7, loader_driver_id: 8, loader_pay: '300.00' })
   }, 20_000)
 
-  it('hand fill sends no loader, and the choice is optional', async () => {
+  it('hand fill sends no loader; the next challan goes back to bucket for loose material', async () => {
     setup([])
     renderForm(vi.fn(), null)
     await fillTrolleys('2')
@@ -496,21 +549,115 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ loading: 'hand', loader_vehicle_id: null, loader_driver_id: null, loader_pay: null })
-    // the next challan starts with nothing chosen
     await waitFor(() => expect(screen.getByLabelText('Customer')).toHaveFocus())
     await fillTrolleys('1')
+    await waitFor(() => expect(screen.getByLabelText('Trip pay (loader driver)')).toHaveValue('100.00'))
     await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
     await waitFor(() => expect(posts).toHaveLength(2))
-    expect(posts[1]).toMatchObject({ loading: null, loader_driver_id: null })
+    expect(posts[1]).toMatchObject({ loading: 'bucket', loader_vehicle_id: 7, loader_driver_id: 8 })
+  }, 30_000)
+
+  it('a bucket filler in Masters is the one offered for bucket fill, not the loader rickshaw', async () => {
+    moreVehicles = [{ id: 11, type: 'filler', name: 'Bucket-1', reg_no: null, capacity: null, meter_type: 'hours', is_active: true }]
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('2')
+    await waitFor(() => expect(screen.getByLabelText('Trip pay (loader driver)')).toHaveValue('200.00'))
+    expect(screen.getByText('Bucket-1')).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Bucket filler'))
+    const open = await waitFor(() => {
+      const el = [...document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')].pop()
+      expect(el && within(el).queryByTitle('Bucket-1')).toBeTruthy()
+      return el!
+    })
+    expect(within(open).queryByTitle('Loader-1')).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ loading: 'bucket', loader_vehicle_id: 11, loader_driver_id: 8, loader_pay: '200.00' })
+  }, 20_000)
+
+  it("the loader driver is only suggested: another driver can be picked for the bucket", async () => {
+    moreStaff = [{ id: 10, name: 'Nadeem', phone: null, role: 'operator', wage_type: 'monthly', wage_amount: '18000', trip_rate: '120', default_vehicle_id: null, account_id: 81, is_active: true }]
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('2')
+    await waitFor(() => expect(screen.getByLabelText('Trip pay (loader driver)')).toHaveValue('200.00'))
+    const select = screen.getByLabelText('Loader driver')
+    expect(select).toBeEnabled()
+    expect(screen.getByText(/Its own driver; pick another/)).toBeInTheDocument()
+    await userEvent.click(select)
+    await userEvent.click((await screen.findAllByTitle('Nadeem')).pop()!)
+    // his own trip rate: 2 trolleys x 120
+    await waitFor(() => expect(screen.getByLabelText('Trip pay (loader driver)')).toHaveValue('240.00'))
+    expect(screen.getByText(/own driver: Gulzar/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ loading: 'bucket', loader_vehicle_id: 7, loader_driver_id: 10, loader_pay: '240.00' })
+  }, 20_000)
+
+  it('hand fill: the tractor driver can be given an extra sum the munshi types', async () => {
+    moreVehicles = [{ id: 12, type: 'tractor_trolley', name: 'Tractor-1', reg_no: null, capacity: null, meter_type: 'km', is_active: true }]
+    moreStaff = [{ id: 9, name: 'Ali', phone: null, role: 'driver', wage_type: 'monthly', wage_amount: '18000', trip_rate: '200', default_vehicle_id: 12, account_id: 82, is_active: true }]
+    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_type: 'tractor_trolley', vehicle_id: 12, driver_id: 9 }))
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('2')
+    await userEvent.click(screen.getByText('Hand'))
+    expect(await screen.findByText('Ali filled it by hand')).toBeInTheDocument()
+    const check = screen.getByRole('checkbox', { name: /Extra for the driver/ })
+    expect(screen.queryByLabelText('Hand fill pay (driver)')).not.toBeInTheDocument()
+    await userEvent.click(check)
+    // ticked but no amount: asks for it
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    expect(await screen.findByText('Enter how much the driver gets')).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+    await userEvent.type(screen.getByLabelText('Hand fill pay (driver)'), '150')
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ loading: 'hand', driver_id: 9, trip_pay: '400.00', hand_fill_pay: '150', loader_driver_id: null })
+    // the next challan starts without it
+    await waitFor(() => expect(screen.getByLabelText('Customer')).toHaveFocus())
+    await fillTrolleys('1')
+    await userEvent.click(screen.getByText('Hand'))
+    expect(await screen.findByRole('checkbox', { name: /Extra for the driver/ })).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(2))
+    expect(posts[1]).toMatchObject({ loading: 'hand', hand_fill_pay: '0' })
+  }, 30_000)
+
+  it('blocks on a trolley are filled by hand; bucket is not offered for them', async () => {
+    setup([])
+    renderForm(vi.fn(), null)
+    await userEvent.click(screen.getByLabelText('Customer'))
+    await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
+    await userEvent.click(screen.getByLabelText('Material'))
+    await userEvent.click((await screen.findAllByTitle('Blocks (piece)'))[0])
+    await userEvent.type(screen.getByLabelText('Qty'), '1000')
+    expect(await screen.findByText('Blocks and pieces are loaded by hand')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Bucket (loader)' })).toBeDisabled()
+    // a half trolley's 0.5 is not carried over to blocks
+    await userEvent.click(screen.getByLabelText('Material'))
+    await userEvent.click((await screen.findAllByTitle('Rait (trolley)')).pop()!)
+    await userEvent.click(screen.getByText('Half'))
+    expect(screen.getByLabelText('Trolleys')).toHaveValue('500')  // 1000 half trolleys
+    await userEvent.click(screen.getByLabelText('Material'))
+    await userEvent.click((await screen.findAllByTitle('Blocks (piece)')).pop()!)
+    expect(screen.getByLabelText('Qty')).toHaveValue('')
+    await userEvent.type(screen.getByLabelText('Qty'), '1000')
+    expect(screen.queryByLabelText('Loader driver')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ material_id: 6, loading: 'hand', loader_driver_id: null, loader_pay: null })
   }, 30_000)
 
   it('is not offered for a local pickup', async () => {
     setup([])
     renderForm(vi.fn(), null)
     await fillTrolleys('1')
-    expect(screen.getByText('Trolley filled by (optional)')).toBeInTheDocument()
+    expect(screen.getByText('Trolley filled by')).toBeInTheDocument()
     await userEvent.click(screen.getByText('Local pickup'))
-    expect(screen.queryByText('Trolley filled by (optional)')).not.toBeInTheDocument()
+    expect(screen.queryByText('Trolley filled by')).not.toBeInTheDocument()
   })
 
   it('an edit keeps the saved loader pay', async () => {
