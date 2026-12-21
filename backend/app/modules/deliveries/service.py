@@ -51,6 +51,11 @@ def _validate(
         or data.load_size != "full"
     ):
         raise DomainError("Local pickup requires material quantities without transport.", code="PICKUP_WITH_TRANSPORT")
+    # A challan carried by our tractor, dumper or loader rickshaw always says which vehicle and who drove it.
+    if not data.local_pickup and data.vehicle_id is None:
+        raise DomainError("Pick the vehicle that carries this challan.", code="VEHICLE_REQUIRED")
+    if not data.local_pickup and data.driver_id is None:
+        raise DomainError("Pick the driver of this challan.", code="DRIVER_REQUIRED")
     customer = db.get(Party, data.customer_id)
     if customer is None or customer.type == "supplier":
         raise NotFound("Customer not found")
@@ -71,8 +76,8 @@ def _validate(
         raise NotFound("Vehicle not found")
     if data.driver_id and not db.get(Staff, data.driver_id):
         raise NotFound("Driver not found")
-    if saved is None or (saved.vehicle_id, saved.driver_id) != (data.vehicle_id, data.driver_id):
-        masters.ensure_driver_allowed(db, data.vehicle_id, data.driver_id, data.date)
+    # On a challan the vehicle's own driver is only suggested: the munshi may put any driver on any vehicle that
+    # day (picking a driver brings his vehicle, and either can then be changed). Purchases and rentals keep the rule.
     _validate_loading(db, data, material, items)
     return customer, material, items
 

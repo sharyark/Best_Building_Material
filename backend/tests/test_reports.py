@@ -101,7 +101,7 @@ def test_outstanding_aging_buckets(world):
         world.post(
             "/deliveries",
             {"date": str(day), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-             "sale_rate": rate},
+             "sale_rate": rate, "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]},
         )  # fmt: skip
     # payment of 1500 settles the oldest charge (1000) first, then 500 of the next
     world.post(

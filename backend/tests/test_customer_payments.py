@@ -48,6 +48,8 @@ def test_resending_a_challan_does_not_take_the_payment_twice(world):
             "material_id": world.rait["id"],
             "qty": "1",
             **body,
+            "vehicle_id": world.tractor["id"],
+            "driver_id": world.driver["id"],
         },
         headers=world.h,
     )
@@ -87,7 +89,8 @@ def test_dashboard_lists_low_advance_and_old_udhaar(world):
     other = world.post("/masters/parties", {"type": "customer", "name": "Late Payer"})
     receive(world, "4000")  # Ali Builders: advance below the 5000 warning level
     world.post("/deliveries", {"date": str(TODAY - dt.timedelta(days=20)), "customer_id": other["id"],
-                               "material_id": world.rait["id"], "qty": "1"})  # fmt: skip
+                               "material_id": world.rait["id"], "qty": "1", "vehicle_id": world.tractor["id"],
+                               "driver_id": world.driver["id"]})  # fmt: skip
     dash = world.get("/reports/dashboard")
     assert [r["name"] for r in dash["advance_low"]] == ["Ali Builders"] and dash["advance_low"][0][
         "advance"
@@ -100,7 +103,7 @@ def test_munshi_can_take_payment_with_a_challan(client, accountant, world):
     r = client.post(
         "/api/v1/deliveries",
         json={"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-              "payment": {"amount": "3000", "money_account_id": world.cash["id"]}},
+              "payment": {"amount": "3000", "money_account_id": world.cash["id"]}, "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]},
         headers=accountant,
     )  # fmt: skip
     assert r.status_code == 201, r.text

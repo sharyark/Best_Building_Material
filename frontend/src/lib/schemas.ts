@@ -35,6 +35,8 @@ export const deliverySchema = z.object({
   freight_amount: moneyField.default('0'),
   vehicle_id: optionalId,
   driver_id: optionalId,
+  /** UI only: carried by our tractor, dumper or loader rickshaw (not a local pickup), so vehicle and driver are a must. */
+  transport: z.boolean().default(false),
   /** Bags / pieces: how many trips the vehicle made; filled from the material's per-trip size. */
   trips: z.string().trim().regex(/^([1-9]\d?|100)?$/, 'Enter 1 to 100 trips').optional().or(z.literal('')),
   /** Driver's pay for this trip; pre-filled from his trip rate. */
@@ -80,6 +82,8 @@ export const deliverySchema = z.object({
     const group = (v.material_pick ?? 0) < 0
     ctx.addIssue({ code: 'custom', path: [group ? 'material_id' : 'material_pick'], message: group ? 'Pick the type' : 'Required' })
   }
+  if (v.transport && !v.vehicle_id) ctx.addIssue({ code: 'custom', path: ['vehicle_id'], message: 'Pick the vehicle' })
+  if (v.transport && !v.driver_id) ctx.addIssue({ code: 'custom', path: ['driver_id'], message: 'Pick the driver' })
   if (v.loading === 'bucket' && !v.loader_driver_id) ctx.addIssue({ code: 'custom', path: ['loader_driver_id'], message: 'Pick the loader driver' })
   if (v.loading === 'hand' && v.hand_paid && v.driver_id && !(Number(v.hand_fill_pay) > 0)) ctx.addIssue({ code: 'custom', path: ['hand_fill_pay'], message: 'Enter how much the driver gets' })
   if (v.pay !== 'credit' && !v.money_account_id) ctx.addIssue({ code: 'custom', path: ['money_account_id'], message: 'Pick cash or bank' })

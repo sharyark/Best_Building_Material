@@ -34,7 +34,7 @@ def test_half_trolley_takes_half_stock_at_full_rate(world):
 def test_half_not_allowed_for_bags(world):
     m = cement(world)
     r = world.c.post("/api/v1/deliveries", json={"date": TODAY.isoformat(),
-                     "customer_id": world.customer["id"], "material_id": m["id"], "qty": "10", "load_size": "half"},
+                     "customer_id": world.customer["id"], "material_id": m["id"], "qty": "10", "load_size": "half", "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]},
                      headers=world.h)  # fmt: skip
     assert r.status_code == 400 and r.json()["code"] == "HALF_NOT_ALLOWED"
 
@@ -43,7 +43,7 @@ def test_dumper_needs_a_size_then_converts_to_trolleys(world):
     purchase(world, "10", "2000")
     r = world.c.post("/api/v1/deliveries", json={"date": TODAY.isoformat(),
                      "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-                     "load_unit": "dumper"}, headers=world.h)  # fmt: skip
+                     "load_unit": "dumper", "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}, headers=world.h)  # fmt: skip
     assert r.status_code == 400 and r.json()["code"] == "LOAD_SIZE_MISSING"
 
     set_loads(world, dumper_qty="3")
@@ -86,6 +86,8 @@ def test_rait_plus_cement_on_one_challan(world):
         "material_id": world.rait["id"],
         "qty": "1",
         "edit_reason": "cement removed",
+        "vehicle_id": world.tractor["id"],
+        "driver_id": world.driver["id"],
     }
     r = world.c.put(f"/api/v1/deliveries/{d['id']}", json=body, headers=world.h)
     assert r.status_code == 200 and r.json()["items"] == [] and r.json()["extra_amount"] == "0.00"
@@ -100,12 +102,12 @@ def test_second_material_must_differ_and_have_qty(world):
     purchase(world)
     r = world.c.post("/api/v1/deliveries", json={"date": TODAY.isoformat(),
                      "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-                     "items": [{"material_id": world.rait["id"], "qty": "1"}]}, headers=world.h)  # fmt: skip
+                     "items": [{"material_id": world.rait["id"], "qty": "1"}], "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}, headers=world.h)  # fmt: skip
     assert r.status_code == 400 and r.json()["code"] == "EXTRA_SAME_MATERIAL"
     m = cement(world)
     r = world.c.post("/api/v1/deliveries", json={"date": TODAY.isoformat(),
                      "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-                     "items": [{"material_id": m["id"]}]}, headers=world.h)  # fmt: skip
+                     "items": [{"material_id": m["id"]}], "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}, headers=world.h)  # fmt: skip
     assert r.status_code == 400 and r.json()["code"] == "EXTRA_QTY_REQUIRED"
 
 
@@ -205,7 +207,14 @@ def test_half_dumper_shared_by_two_materials(world):
 def test_extra_load_unit_is_checked(world):
     purchase(world, "10", "2000")
     m = cement(world)
-    base = {"date": TODAY.isoformat(), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1"}
+    base = {
+        "date": TODAY.isoformat(),
+        "customer_id": world.customer["id"],
+        "material_id": world.rait["id"],
+        "qty": "1",
+        "vehicle_id": world.tractor["id"],
+        "driver_id": world.driver["id"],
+    }
     r = world.post("/deliveries", {**base, "items": [{"material_id": m["id"], "qty": "5", "load_unit": "bucket"}]},
                    expect=400)  # fmt: skip
     assert r["code"] == "EXTRA_LOAD_NOT_ALLOWED"
@@ -257,7 +266,14 @@ def test_other_half_rules(world):
     purchase(world, "10", "2000")
     c = crush(world)
     bags = cement(world)
-    base = {"date": TODAY.isoformat(), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1"}
+    base = {
+        "date": TODAY.isoformat(),
+        "customer_id": world.customer["id"],
+        "material_id": world.rait["id"],
+        "qty": "1",
+        "vehicle_id": world.tractor["id"],
+        "driver_id": world.driver["id"],
+    }
     half = {"kind": "half", "material_id": c["id"]}
     assert world.post("/deliveries", {**base, "items": [half]}, expect=400)["code"] == "OTHER_HALF_NOT_ALLOWED"
     r = world.post("/deliveries", {**base, "load_size": "half", "items": [{"kind": "half", "material_id": bags["id"]}]},
@@ -279,7 +295,7 @@ def test_editing_changes_the_materials_and_their_stock(world):
     d = challan(world, "1", items=[{"material_id": bags["id"], "qty": "10"}])
     body = {"date": d["date"], "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
             "load_size": "half", "items": [{"kind": "half", "material_id": c["id"]}, {"material_id": bags["id"], "qty": "30"}],
-            "edit_reason": "more bags"}  # fmt: skip
+            "edit_reason": "more bags", "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}  # fmt: skip
     r = world.c.put(f"/api/v1/deliveries/{d['id']}", json=body, headers=world.h)
     assert r.status_code == 200, r.text
     assert len(r.json()["items"]) == 2

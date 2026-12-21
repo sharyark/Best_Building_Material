@@ -20,7 +20,7 @@ const delivery: Delivery = {
   id: 7, challan_no: 'CH/2026-27/00007', date: '2026-10-17', customer_id: 1, site_id: null, material_id: 2, qty: '5.000', unit: 'trolley',
   discount_per_unit: '0.00',
   sale_rate: '3000.00', sale_amount: '15000.00', freight_amount: '0.00', cost_rate: '2000.0000', cost_amount: '10000.00',
-  vehicle_id: null, driver_id: null, trips: 1, trip_pay: '0.00', invoice_id: null, journal_id: 1, status: 'active', void_reason: null, notes: null,
+  vehicle_id: 12, driver_id: 9, trips: 1, trip_pay: '0.00', invoice_id: null, journal_id: 1, status: 'active', void_reason: null, notes: null,
   load_unit: null, load_size: 'full', stock_qty: '5.000', items: [],
   extra_amount: '0.00', extra_cost_amount: '0.00', receipt_id: null, delivered: true, delivered_at: null,
   loading: null, loader_vehicle_id: null, loader_driver_id: null, loader_trips: 0, loader_pay: '0.00', hand_fill_pay: '0.00',
@@ -35,9 +35,9 @@ function fail(config: InternalAxiosRequestConfig, status: number, data: unknown)
 }
 
 let khataBalance = '0.00'
-/** Vehicles beyond the one loader rickshaw (Loader-1, id 7) that every test has. */
+/** Vehicles beyond Loader-1 (id 7, Gulzar) and Tractor-1 (id 12, Ali) that every test has. */
 let moreVehicles: Record<string, unknown>[] = []
-/** Staff beyond Gulzar (id 8, Loader-1's own operator). */
+/** Staff beyond Gulzar (id 8, Loader-1's operator) and Ali (id 9, Tractor-1's driver). */
 let moreStaff: Record<string, unknown>[] = []
 const posts: Record<string, unknown>[] = []
 
@@ -65,8 +65,10 @@ function setup(putResponses: ((c: InternalAxiosRequestConfig) => Promise<unknown
       posts.push(JSON.parse(String(config.data)))
       return ok(config, { ...delivery, receipt_id: 77 })
     }
-    if (url === '/masters/vehicles') return ok(config, page([{ id: 7, type: 'loader', name: 'Loader-1', reg_no: null, capacity: null, meter_type: 'hours', is_active: true }, ...moreVehicles]))
-    if (url === '/masters/staff') return ok(config, page([{ id: 8, name: 'Gulzar', phone: null, role: 'operator', wage_type: 'monthly', wage_amount: '20000', trip_rate: '100', default_vehicle_id: 7, account_id: 80, is_active: true }, ...moreStaff]))
+    if (url === '/masters/vehicles') return ok(config, page([{ id: 7, type: 'loader', name: 'Loader-1', reg_no: null, capacity: null, meter_type: 'hours', is_active: true }, { id: 12, type: 'tractor_trolley', name: 'Tractor-1', reg_no: null, capacity: null, meter_type: 'km', is_active: true }, ...moreVehicles]))
+    if (url === '/masters/staff') return ok(config, page([{ id: 8, name: 'Gulzar', phone: null, role: 'operator', wage_type: 'monthly', wage_amount: '20000', trip_rate: '100', default_vehicle_id: 7, account_id: 80, is_active: true }, { id: 9, name: 'Ali', phone: null, role: 'driver', wage_type: 'monthly', wage_amount: '18000', trip_rate: '200', default_vehicle_id: 12, account_id: 82, is_active: true }, ...moreStaff]))
+    if (url === '/masters/vehicles/13/driver')
+      return ok(config, { driver_id: 10, regular_driver_id: 10, allowed_driver_ids: [10], locked: true })
     if (url === '/masters/vehicles/12/driver')
       return ok(config, { driver_id: 9, regular_driver_id: 9, allowed_driver_ids: [9], locked: true })
     if (url === '/masters/vehicles/7/driver' || url === '/masters/vehicles/11/driver')
@@ -83,6 +85,8 @@ function setup(putResponses: ((c: InternalAxiosRequestConfig) => Promise<unknown
 }
 
 function renderForm(onSaved = vi.fn(), d: Delivery | null = delivery) {
+  // A new challan opens with the vehicle and driver used last time; a test that sets its own keeps it.
+  if (!d && !localStorage.getItem('hisaab.challan.last')) localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_id: 12, driver_id: 9 }))
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
@@ -105,6 +109,14 @@ async function saveChanges(reason = 'qty corrected') {
 async function pickMode(title: 'Tractor trolley' | 'Dumper' | 'Loader rickshaw' | 'Local pickup') {
   await userEvent.click(screen.getByLabelText('1 · How does the material go?'))
   await userEvent.click((await screen.findAllByTitle(title)).pop()!)
+}
+
+afterEach(() => localStorage.clear())
+
+/** Picks a vehicle; it brings its own driver (Loader-1 -> Gulzar, Tractor-1 -> Ali). */
+async function pickVehicle(name: string) {
+  await userEvent.click(screen.getByLabelText('Vehicle'))
+  await userEvent.click((await screen.findAllByTitle(name)).pop()!)
 }
 
 describe('ChallanForm (edit mode)', () => {
@@ -262,7 +274,8 @@ describe('ChallanForm loads', () => {
     const puts = setup([(c) => ok(c, delivery)])
     const onSaved = renderForm(vi.fn(), { ...delivery, material_id: 6, unit: 'piece', qty: '200', stock_qty: '200', sale_rate: '92' })
     await userEvent.click(await screen.findByText('+ Additional material'))
-    if (vehicle !== 'Tractor') await pickMode('Loader rickshaw')
+    // another kind of vehicle: the tractor and its driver go, so the loader rickshaw is picked
+    if (vehicle !== 'Tractor') { await pickMode('Loader rickshaw'); await pickVehicle('Loader-1') }
     await userEvent.click(screen.getByLabelText('Additional material'))
     await userEvent.click(await screen.findByTitle('Cement (bag)'))
     await userEvent.type(await screen.findByLabelText(/Cement \(bags\)/), '5')
@@ -320,6 +333,7 @@ describe('ChallanForm loads', () => {
     await pickMode('Tractor trolley')
     expect(await screen.findByLabelText('Crush (trolleys)')).toHaveValue('')
     await pickMode('Loader rickshaw')
+    await pickVehicle('Loader-1')
     await userEvent.type(await screen.findByLabelText('Crush (loaders)'), '2')
     expect(await screen.findByText(/1 loader = 0\.25 trolley/)).toBeInTheDocument()
     await saveChanges()
@@ -619,7 +633,7 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     await waitFor(() => expect(screen.getByLabelText('Trip pay (loader driver)')).toHaveValue('200.00'))
     const select = screen.getByLabelText('Loader driver')
     expect(select).toBeEnabled()
-    expect(screen.getByText(/Its own driver; pick another/)).toBeInTheDocument()
+    expect(within(screen.getByLabelText('Loader driver').closest('.ant-form-item') as HTMLElement).getByText(/Its own driver; you can pick another/)).toBeInTheDocument()
     await userEvent.click(select)
     await userEvent.click((await screen.findAllByTitle('Nadeem')).pop()!)
     // his own trip rate: 2 trolleys x 120
@@ -631,9 +645,6 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
   }, 20_000)
 
   it('hand fill: the tractor driver can be given an extra sum the munshi types', async () => {
-    moreVehicles = [{ id: 12, type: 'tractor_trolley', name: 'Tractor-1', reg_no: null, capacity: null, meter_type: 'km', is_active: true }]
-    moreStaff = [{ id: 9, name: 'Ali', phone: null, role: 'driver', wage_type: 'monthly', wage_amount: '18000', trip_rate: '200', default_vehicle_id: 12, account_id: 82, is_active: true }]
-    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_id: 12, driver_id: 9 }))
     setup([])
     renderForm(vi.fn(), null)
     await fillTrolleys('2')
@@ -685,9 +696,6 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
   }, 30_000)
 
   it('an added bag material is filled by hand, and the driver can be given an extra for it', async () => {
-    moreVehicles = [{ id: 12, type: 'tractor_trolley', name: 'Tractor-1', reg_no: null, capacity: null, meter_type: 'km', is_active: true }]
-    moreStaff = [{ id: 9, name: 'Ali', phone: null, role: 'driver', wage_type: 'monthly', wage_amount: '18000', trip_rate: '200', default_vehicle_id: 12, account_id: 82, is_active: true }]
-    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_id: 12, driver_id: 9 }))
     setup([])
     renderForm(vi.fn(), null)
     await fillTrolleys('1')
@@ -716,6 +724,88 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     expect(screen.queryByText('Crush filled by')).not.toBeInTheDocument()
     await pickMode('Loader rickshaw')
     expect(screen.queryByText('+ Fill by (optional)')).not.toBeInTheDocument()
+  }, 30_000)
+
+  /** Two tractors, each with its own driver: Tractor-1 / Ali, Tractor-2 / Bilal. */
+  function twoTractors() {
+    moreVehicles = [
+      { id: 13, type: 'tractor_trolley', name: 'Tractor-2', reg_no: null, capacity: null, meter_type: 'km', is_active: true },
+    ]
+    moreStaff = [
+      { id: 10, name: 'Bilal', phone: null, role: 'driver', wage_type: 'monthly', wage_amount: '18000', trip_rate: '150', default_vehicle_id: 13, account_id: 83, is_active: true },
+    ]
+  }
+  async function choose(label: string, title: string) {
+    await userEvent.click(screen.getByLabelText(label))
+    await userEvent.click((await screen.findAllByTitle(title)).pop()!)
+  }
+  const shown = (label: string) => screen.getByLabelText(label).closest('.ant-select')!.querySelector('.ant-select-selection-item')?.textContent
+
+  it('a driver picked first brings his own vehicle; changing the vehicle then keeps him', async () => {
+    twoTractors()
+    localStorage.setItem('hisaab.challan.last', '{}')
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('1')
+    expect(screen.getByLabelText('Driver')).toBeEnabled()  // no vehicle needed first
+    await choose('Driver', 'Ali')
+    await waitFor(() => expect(shown('Vehicle')).toBe('Tractor-1'))
+    await choose('Vehicle', 'Tractor-2')
+    // Tractor-2's own driver is Bilal, but Ali was chosen by hand, so he stays
+    await waitFor(() => expect(shown('Vehicle')).toBe('Tractor-2'))
+    expect(shown('Driver')).toBe('Ali')
+    expect(await screen.findByText(/Someone else today \(own driver: Bilal\)/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ vehicle_id: 13, driver_id: 9, trip_pay: '200.00' })
+  }, 30_000)
+
+  it('picking a driver always brings his vehicle, even after a vehicle was chosen', async () => {
+    twoTractors()
+    localStorage.setItem('hisaab.challan.last', '{}')
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('1')
+    await choose('Vehicle', 'Tractor-2')
+    await waitFor(() => expect(shown('Driver')).toBe('Bilal'))
+    await choose('Driver', 'Ali')
+    await waitFor(() => expect(shown('Vehicle')).toBe('Tractor-1'))
+    // and the vehicle can still be changed afterwards, keeping Ali
+    await choose('Vehicle', 'Tractor-2')
+    await waitFor(() => expect(shown('Vehicle')).toBe('Tractor-2'))
+    expect(shown('Driver')).toBe('Ali')
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ vehicle_id: 13, driver_id: 9 })
+  }, 30_000)
+
+  it('a driver whose own vehicle is of another kind brings none, and the form says why', async () => {
+    localStorage.setItem('hisaab.challan.last', '{}')
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('1')
+    await choose('Driver', 'Gulzar')  // his own vehicle is Loader-1, not a tractor
+    expect(await screen.findByText("Gulzar's own vehicle is Loader-1, not a tractor: pick one")).toBeInTheDocument()
+    expect(shown('Vehicle')).toBeUndefined()
+    await choose('Vehicle', 'Tractor-1')
+    await waitFor(() => expect(screen.queryByText(/own vehicle is Loader-1/)).not.toBeInTheDocument())
+    expect(shown('Driver')).toBe('Gulzar')  // the driver he chose stays
+  }, 30_000)
+
+  it('a tractor challan is not saved without its vehicle and driver', async () => {
+    localStorage.setItem('hisaab.challan.last', '{}')
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('1')
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    expect(await screen.findByText('Pick the vehicle')).toBeInTheDocument()
+    expect(screen.getByText('Pick the driver')).toBeInTheDocument()
+    expect(posts).toHaveLength(0)
+    await choose('Vehicle', 'Tractor-1')  // brings its own driver, Ali
+    await waitFor(() => expect(shown('Driver')).toBe('Ali'))
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ vehicle_id: 12, driver_id: 9, local_pickup: false })
   }, 30_000)
 
   it('blocks on a trolley are filled by hand; bucket is not offered for them', async () => {

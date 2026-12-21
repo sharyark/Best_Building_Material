@@ -43,7 +43,7 @@ def test_munshi_cannot_change_a_delivered_challan_but_the_owner_can(world, accou
     purchase(world)
     d = order(world)
     body = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "3",
-            "vehicle_id": world.tractor["id"], "delivered": False, "edit_reason": "3 trolleys"}  # fmt: skip
+            "vehicle_id": world.tractor["id"], "delivered": False, "edit_reason": "3 trolleys", "driver_id": world.driver["id"]}  # fmt: skip
 
     r = world.c.put(f"/api/v1/deliveries/{d['id']}", json=body, headers=accountant)
     assert r.status_code == 200 and Decimal(r.json()["qty"]) == 3 and khata(world) == 0  # still an order

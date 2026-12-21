@@ -13,8 +13,10 @@ def purchase(w, qty="10", rate="2000", **extra):
 
 
 def challan(w, qty="1", rate=None, **extra):
+    # A transported challan always names its vehicle and driver: the tractor and its own driver unless given.
+    transport = {} if extra.get("local_pickup") else {"vehicle_id": w.tractor["id"], "driver_id": w.driver["id"]}
     body = {"date": str(TODAY), "customer_id": w.customer["id"], "site_id": w.site["id"],
-            "material_id": w.rait["id"], "qty": qty, "vehicle_id": w.tractor["id"], **extra}  # fmt: skip
+            "material_id": w.rait["id"], "qty": qty, **transport, **extra}  # fmt: skip
     if rate:
         body["sale_rate"] = rate
     return w.post("/deliveries", body)
@@ -76,7 +78,14 @@ def test_negative_stock_blocked_unless_confirmed(world):
     purchase(world, "1")
     r = world.c.post(
         "/api/v1/deliveries",
-        json={"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "5"},
+        json={
+            "date": str(TODAY),
+            "customer_id": world.customer["id"],
+            "material_id": world.rait["id"],
+            "qty": "5",
+            "vehicle_id": world.tractor["id"],
+            "driver_id": world.driver["id"],
+        },
         headers=world.h,
     )
     assert r.status_code == 409 and r.json()["code"] == "INSUFFICIENT_STOCK"
@@ -101,7 +110,7 @@ def test_edit_challan_reverses_and_reposts(world):
     purchase(world)
     d = challan(world, "1")
     body = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"],
-            "qty": "4", "sale_rate": "3100", "edit_reason": "rate agreed"}  # fmt: skip
+            "qty": "4", "sale_rate": "3100", "edit_reason": "rate agreed", "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}  # fmt: skip
     r = world.c.put(f"/api/v1/deliveries/{d['id']}", json=body, headers=world.h)
     assert r.status_code == 200, r.text
     assert Decimal(r.json()["sale_amount"]) == 12400
@@ -152,7 +161,7 @@ def test_client_ref_makes_create_idempotent(world):
     r = world.c.post(
         "/api/v1/deliveries",
         json={"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"],
-              "qty": "1", "client_ref": ref},
+              "qty": "1", "client_ref": ref, "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]},
         headers=world.h,
     )  # fmt: skip
     assert r.status_code == 200 and r.json()["id"] == a["id"]
@@ -170,7 +179,7 @@ def test_month_lock_blocks_add_edit_and_void(world):
     d = challan(world)
     world.post("/accounting/locks", {"month": str(TODAY)})
     r = world.c.post("/api/v1/deliveries", json={"date": str(TODAY), "customer_id": world.customer["id"],
-                                                 "material_id": world.rait["id"], "qty": "1"}, headers=world.h)  # fmt: skip
+                                                 "material_id": world.rait["id"], "qty": "1", "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}, headers=world.h)  # fmt: skip
     assert r.status_code == 409 and r.json()["code"] == "PERIOD_LOCKED"
     world.post(f"/deliveries/{d['id']}/void", {"reason": "locked month"}, expect=409)
     world.c.delete(f"/api/v1/accounting/locks/{TODAY.replace(day=1)}", headers=world.h)
@@ -296,7 +305,7 @@ def test_edit_needs_a_reason_and_is_marked_edited(world, accountant):
     d = challan(world, "1", delivered=False)  # the munshi can only edit an order that is not delivered yet
     assert d["edit_count"] == 0 and d["edit_reason"] is None
     body = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "2",
-            "delivered": False}  # fmt: skip
+            "delivered": False, "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}  # fmt: skip
 
     r = world.c.put(f"/api/v1/deliveries/{d['id']}", json=body, headers=accountant)
     assert r.status_code == 400 and r.json()["code"] == "EDIT_REASON_REQUIRED"

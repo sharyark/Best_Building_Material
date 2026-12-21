@@ -12,7 +12,8 @@ import { usePermission } from '@/hooks/usePermission'
  * Only when it has none, or he is marked absent that day, may the munshi pick a free driver (one not linked to
  * any vehicle); that pick becomes the vehicle's driver for the rest of the day. With no free driver left, the
  * list offers to add a temporary one. The server applies the same rule.
- * With `free` (the loader driver of a bucket fill) the vehicle's driver is only suggested: any driver may be picked.
+ * With `free` (a challan's driver, a bucket fill's loader driver) the vehicle's driver is only suggested: any driver
+ * may be picked, even before a vehicle.
  */
 export function useVehicleDriver({ vehicleId, date, driverId, setDriver, editing, role = 'driver', free = false }: {
   vehicleId: number | null | undefined
@@ -51,9 +52,9 @@ export function useVehicleDriver({ vehicleId, date, driverId, setDriver, editing
   let hint: React.ReactNode = null
   if (free) {
     const own = current?.regular_driver_id
-    if (own && driverId === own) hint = 'Its own driver; pick another if someone else filled it'
-    else if (own && driverId) hint = `Filled by someone else today (own driver: ${name(own)})`
-    else if (!driverId) hint = 'Pick who worked the bucket'
+    if (own && driverId === own) hint = 'Its own driver; you can pick another'
+    else if (own && driverId) hint = `Someone else today (own driver: ${name(own)})`
+    else if (!driverId) hint = vehicleId ? 'Pick the driver' : null
   } else if (current && locked) hint = driverId === current.regular_driver_id ? 'Vehicle\'s own driver (change in Masters > Staff)' : 'Saved driver kept for this edit'
   else if (current && vehicleId) {
     const why = current.regular_absent ? `${name(current.regular_driver_id)} is absent on this day` : 'This vehicle has no driver of its own'

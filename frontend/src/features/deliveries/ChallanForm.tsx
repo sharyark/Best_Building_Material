@@ -64,6 +64,7 @@ const blank = (last: Last): DeliveryForm => ({
   freight_amount: '0',
   vehicle_id: last.vehicle_id ?? null,
   driver_id: last.driver_id ?? null,
+  transport: false,
   trips: '',
   trip_pay: '',
   loading: null,
@@ -172,6 +173,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
           discount_per_unit: String(delivery.discount_per_unit ?? '0'),
           sale_rate: String(delivery.sale_rate), freight_amount: String(delivery.freight_amount),
           vehicle_id: delivery.vehicle_id, driver_id: delivery.driver_id, notes: delivery.notes ?? '',
+          transport: !delivery.local_pickup,
           trip_pay: String(delivery.trip_pay ?? '0'),
           trips: String(delivery.trips || ''),
           loading: delivery.loading ?? null,
@@ -349,7 +351,10 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
   const vehicles = useMemo(() => lookups.vehicles.filter((v) => v.type === vehicleType), [lookups.vehicles, vehicleType])
   const [vehicleId, driverId] = useWatch({ control, name: ['vehicle_id', 'driver_id'] })
   const setDriver = useCallback((id: number | null) => setValue('driver_id', id), [setValue])
-  const driver = useVehicleDriver({ vehicleId, date, driverId, setDriver, editing })
+  const driver = useVehicleDriver({ vehicleId, date, driverId, setDriver, editing, free: true })
+  // A driver the munshi picks always brings his own vehicle; he may then change the vehicle and keep that driver.
+  // A vehicle picked with no driver chosen brings its own driver, as before.
+  const driverPicked = useRef(editing)
   const setTripPay = useCallback((v: string) => setValue('trip_pay', v), [setValue])
   // Same rule as the server: each trolley/dumper/bucket load of loose material is a trip. Bags or pieces take as
   // many trips as the munshi says, filled in from the material's per-trip size (2000 blocks at 1000 a trip = 2).
@@ -407,6 +412,23 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     }
   }
 
+  // Why a picked driver brought no vehicle: none of his own in Masters, or his is of another kind (a dumper on a
+  // tractor challan). Shown under the driver so the munshi is not left wondering.
+  const pickedDriver = driverId ? lookups.staffById.get(driverId) : undefined
+  const pickedOwn = lookups.vehicleById.get(pickedDriver?.default_vehicle_id ?? -1)
+  const driverNote = !pickedDriver || vehicleId || !vehicleType || vehicleType === 'local' ? null
+    : !pickedOwn ? `${pickedDriver.name} has no vehicle of his own in Masters > Staff: pick the vehicle`
+    : pickedOwn.type !== vehicleType ? `${pickedDriver.name}'s own vehicle is ${pickedOwn.name}, not a ${typeInfo.label.toLowerCase()}: pick one`
+    : null
+
+  /** A driver picked brings his own vehicle, when it is of the kind this challan is for. */
+  function pickDriver(id: number | null) {
+    driverPicked.current = Boolean(id)
+    if (!id) return
+    const own = lookups.vehicleById.get(lookups.staffById.get(id)?.default_vehicle_id ?? -1)
+    if (own && own.is_active && own.type === vehicleType && own.id !== getValues('vehicle_id')) setValue('vehicle_id', own.id)
+  }
+
   /** Half = the quantity is halved (1 trolley -> 0.5) and the first loose material added on top is the other half. */
   function changeLoadSize(v: 'full' | 'half') {
     if (v === getValues('load_size')) return
@@ -429,11 +451,13 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     }
     if (!alreadyDelivered && (t === 'local' || localPickup)) setValue('delivered', false)
     setVehicleType(t)
+    setValue('transport', t !== 'local')
     const current = lookups.vehicleById.get(getValues('vehicle_id') ?? -1)
     if (t === 'local' || (current && current.type !== t)) {
       setValue('vehicle_id', null)
       setValue('driver_id', null)
       driver.release()
+      driverPicked.current = false
     }
     // the rate is per load, so a different vehicle means a different rate
     rateTouched.current = false
@@ -474,7 +498,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
     if (editing && editReasonError(editReason)) return
     setSaving(true)
     try {
-      const { extras: extraRows, pay: payHow, paid_amount, money_account_id, material_pick: _pick, hand_paid: _handPaid, ...rest } = values
+      const { extras: extraRows, pay: payHow, paid_amount, money_account_id, material_pick: _pick, hand_paid: _handPaid, transport: _transport, ...rest } = values
       const paid = editing || payHow === 'credit' ? 0 : payHow === 'full' ? total : toNumber(paid_amount)
       if (payHow === 'full' && !editing && total <= 0) {
         message.error('The challan total is zero, so there is nothing to receive. Enter the rate first.')
@@ -535,6 +559,7 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         rateTouched.current = false
         tripsTouched.current = false
         fillTouched.current = false
+        driverPicked.current = false
         fetchedRate.current = {}
         setRateSource(null)
         setUdhaarOk(false)
@@ -629,16 +654,19 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         </Col>
         {!localPickup && (
           <Col xs={12} sm={6} xl={5}>
-            <Field control={control} name="vehicle_id" label={typeInfo.label}>
+            <Field control={control} name="vehicle_id" label="Vehicle" required>
               {(f) => (
                 <EntitySelect id={f.id}
                   options={optionsOf(vehicles)}
                   value={f.value}
                   placeholder={`Select ${typeInfo.label.toLowerCase()}`}
                   onChange={(v) => {
-                    driver.release()
+                    // a driver the munshi chose stays; otherwise the new vehicle brings its own
+                    if (!driverPicked.current) {
+                      driver.release()
+                      if (!v) setValue('driver_id', null)
+                    }
                     f.onChange(v)
-                    if (!v) setValue('driver_id', null)
                   }}
                 />
               )}
@@ -647,8 +675,8 @@ export default function ChallanForm({ delivery, onSaved, onPrint }: Props) {
         )}
         {!localPickup && (
           <Col xs={12} sm={6} xl={4}>
-            <Field control={control} name="driver_id" label={vehicleType === 'loader' ? 'Loader driver' : 'Driver'} extra={driver.hint}>
-              {(f) => <EntitySelect id={f.id} {...driver.selectProps} value={f.value} onChange={(v) => { driver.onPick(); f.onChange(v) }} />}
+            <Field control={control} name="driver_id" label={vehicleType === 'loader' ? 'Loader driver' : 'Driver'} required extra={driverNote ? <Typography.Text type="warning">{driverNote}</Typography.Text> : driver.hint}>
+              {(f) => <EntitySelect id={f.id} {...driver.selectProps} value={f.value} onChange={(v) => { driver.onPick(); f.onChange(v); pickDriver(v) }} />}
             </Field>
           </Col>
         )}
