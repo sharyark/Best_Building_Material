@@ -78,7 +78,7 @@ def test_loading_is_checked(world):
     op = operator(world)
     purchase(world, "10", "2000")
     base = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-            "vehicle_id": world.tractor["id"]}  # fmt: skip
+            "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}  # fmt: skip
 
     r = world.post("/deliveries", {**base, "loading": "bucket"}, expect=400)
     assert r["code"] == "LOADER_DRIVER_REQUIRED"
@@ -89,7 +89,7 @@ def test_loading_is_checked(world):
     r = world.post("/deliveries", {**base, **bucket(world, op, loader_vehicle_id=world.tractor["id"])}, expect=404)
     assert r["code"] == "NOT_FOUND"
 
-    pickup = {**base, "vehicle_id": None, "local_pickup": True, "loading": "hand"}
+    pickup = {**base, "vehicle_id": None, "driver_id": None, "local_pickup": True, "loading": "hand"}
     assert world.post("/deliveries", pickup, expect=400)["code"] == "LOADING_NOT_ALLOWED"
     world.c.patch(f"/api/v1/masters/materials/{world.rait['id']}", json={"bucket_qty": "0.25"}, headers=world.h)
     sold_by_bucket = {**base, "vehicle_id": world.loader["id"], "load_unit": "bucket", "loading": "hand"}
@@ -102,7 +102,7 @@ def test_blocks_on_a_trolley_are_filled_by_hand_never_by_bucket(world):
     op = operator(world)
     blocks = world.post("/masters/materials", {"name": "Blocks", "unit": "piece", "default_sale_rate": "60"})
     base = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": blocks["id"], "qty": "500",
-            "vehicle_id": world.tractor["id"], "allow_negative_stock": True}  # fmt: skip
+            "vehicle_id": world.tractor["id"], "allow_negative_stock": True, "driver_id": world.driver["id"]}  # fmt: skip
     hand = world.post("/deliveries", {**base, "loading": "hand"}, expect=201)
     assert hand["loading"] == "hand" and hand["loader_pay"] == "0.00"
     r = world.post("/deliveries", {**base, **bucket(world, op)}, expect=400)
@@ -121,7 +121,7 @@ def test_order_pays_the_loader_only_when_delivered_and_void_takes_it_back(world)
 
     # owner switches it to a hand fill: the loader's trips go away
     body = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "2",
-            "vehicle_id": world.tractor["id"], "loading": "hand", "edit_reason": "filled by labour"}  # fmt: skip
+            "vehicle_id": world.tractor["id"], "loading": "hand", "edit_reason": "filled by labour", "driver_id": world.driver["id"]}  # fmt: skip
     r = world.c.put(f"/api/v1/deliveries/{order['id']}", json=body, headers=world.h)
     assert r.status_code == 200 and r.json()["loader_pay"] == "0.00"
     assert D(world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trip_balance"]) == 0
@@ -159,7 +159,7 @@ def test_a_bucket_filler_vehicle_fills_the_trolley_and_its_driver_gets_the_trip(
     assert world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trips"] == 2
     # only a filler (or a loader rickshaw) can fill; a tractor cannot
     base = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-            "vehicle_id": world.tractor["id"], "loading": "bucket", "loader_driver_id": op["id"]}  # fmt: skip
+            "vehicle_id": world.tractor["id"], "loading": "bucket", "loader_driver_id": op["id"], "driver_id": world.driver["id"]}  # fmt: skip
     r = world.post("/deliveries", {**base, "loader_vehicle_id": world.tractor["id"]}, expect=404)
     assert r["message"] == "Bucket filler not found"
     assert_books_balance(world)
@@ -195,11 +195,12 @@ def test_hand_fill_pay_needs_a_hand_fill_and_a_driver(world):
     op = operator(world)
     purchase(world, "10", "2000")
     base = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
-            "vehicle_id": world.tractor["id"], "hand_fill_pay": "100"}  # fmt: skip
+            "vehicle_id": world.tractor["id"], "hand_fill_pay": "100", "driver_id": world.driver["id"]}  # fmt: skip
     r = world.post("/deliveries", {**base, "driver_id": world.driver["id"], **bucket(world, op)}, expect=400)
     assert r["code"] == "HAND_FILL_PAY_NOT_ALLOWED"
-    r = world.post("/deliveries", {**base, "loading": "hand"}, expect=400)
-    assert r["code"] == "HAND_FILL_PAY_NOT_ALLOWED" and "driver" in r["message"]
+    # with no driver there is no one to pay: a transported challan cannot be saved without its driver anyway
+    r = world.post("/deliveries", {**base, "loading": "hand", "driver_id": None}, expect=400)
+    assert r["code"] == "DRIVER_REQUIRED"
 
 
 def test_any_driver_can_work_the_bucket(world):
@@ -211,3 +212,62 @@ def test_any_driver_can_work_the_bucket(world):
     purchase(world, "10", "2000")
     d = challan(world, "1", loading="bucket", loader_vehicle_id=world.loader["id"], loader_driver_id=stand_in["id"])
     assert d["loader_driver_id"] == stand_in["id"] and d["loader_pay"] == "100.00"
+
+
+def test_a_material_added_on_top_is_filled_and_paid_like_the_main_one(world):
+    op = operator(world)  # Loader-1's driver, Rs 100 a trip
+    world.c.patch(f"/api/v1/masters/staff/{world.driver['id']}", json={"trip_rate": "200"}, headers=world.h)
+    crush = world.post("/masters/materials", {"name": "Crush", "unit": "trolley", "default_sale_rate": "4600"})
+    cement = world.post("/masters/materials", {"name": "Cement", "unit": "bag", "default_sale_rate": "1400"})
+    purchase(world, "10", "2000")
+    d = challan(
+        world, "1", load_size="half", driver_id=world.driver["id"], loading="hand", allow_negative_stock=True,
+        items=[
+            {"material_id": crush["id"], "qty": "0.5", **bucket(world, op)},
+            {"material_id": cement["id"], "qty": "10", "loading": "hand", "hand_fill_pay": "50"},
+        ],
+    )  # fmt: skip
+    crush_line, cement_line = d["items"]
+    assert (
+        crush_line["loading"] == "bucket" and crush_line["loader_trips"] == 1 and crush_line["loader_pay"] == "100.00"
+    )
+    assert cement_line["loading"] == "hand" and cement_line["hand_fill_pay"] == "50.00"
+    assert cement_line["loader_driver_id"] is None
+
+    k = world.get(f"/reports/staff-khata/{op['id']}")["meta"]
+    assert k["trips"] == 1 and D(k["trip_earned"]) == 100
+    assert preview(world, op["id"])["trip_pay"] == "100.00"
+    # the driver: one trip carried (200) + the cement he loaded by hand (50)
+    k = world.get(f"/reports/staff-khata/{world.driver['id']}")["meta"]
+    assert D(k["trip_earned"]) == 250 and k["trips"] == 2
+    assert preview(world, world.driver["id"])["trip_pay"] == "250.00"
+    rows = {r["vehicle"]: r for r in world.get("/reports/vehicle-pnl")["rows"]}
+    assert rows["Loader-1"]["trips"] == 1 and D(rows["Loader-1"]["salary"]) == 100
+    r = world.c.get("/api/v1/deliveries/export", params={"format": "csv"}, headers=world.h)
+    assert "(bucket: Gulzar)" in r.text and "(hand, driver +50.00)" in r.text
+
+    # voiding the challan takes all of it back
+    world.post(f"/deliveries/{d['id']}/void", {"reason": "wrong customer"}, expect=200)
+    assert D(world.get(f"/reports/staff-khata/{op['id']}")["meta"]["trip_balance"]) == 0
+    assert D(world.get(f"/reports/staff-khata/{world.driver['id']}")["meta"]["trip_balance"]) == 0
+    assert_books_balance(world)
+
+
+def test_a_material_added_on_top_follows_the_fill_rules(world):
+    op = operator(world)
+    cement = world.post("/masters/materials", {"name": "Cement", "unit": "bag", "default_sale_rate": "1400"})
+    crush = world.post("/masters/materials", {"name": "Crush", "unit": "trolley", "default_sale_rate": "4600"})
+    base = {"date": str(TODAY), "customer_id": world.customer["id"], "material_id": world.rait["id"], "qty": "1",
+            "vehicle_id": world.tractor["id"], "allow_negative_stock": True, "driver_id": world.driver["id"]}  # fmt: skip
+
+    def post(item, **extra):
+        return world.post("/deliveries", {**base, **extra, "items": [item]}, expect=400)
+
+    r = post({"material_id": cement["id"], "qty": "10", **bucket(world, op)})
+    assert r["code"] == "LOADING_NOT_ALLOWED" and "Cement" in r["message"]
+    r = post({"material_id": crush["id"], "qty": "0.5", "loading": "bucket"})
+    assert r["code"] == "LOADER_DRIVER_REQUIRED" and "Crush" in r["message"]
+    r = post({"material_id": crush["id"], "qty": "0.5", "loading": "hand", "hand_fill_pay": "50"}, driver_id=None)
+    assert r["code"] == "DRIVER_REQUIRED"
+    r = post({"material_id": crush["id"], "qty": "0.5", "loading": "hand"}, vehicle_id=world.loader["id"])
+    assert r["code"] == "LOADING_NOT_ALLOWED"

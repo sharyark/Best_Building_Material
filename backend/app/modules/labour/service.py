@@ -14,7 +14,7 @@ from app.core.errors import Conflict, DomainError, NotFound
 from app.core.money import money
 from app.core.money import qty as q3
 from app.modules.common import ensure_active, find_by_client_ref, get_or_404, mark_void
-from app.modules.deliveries.models import Delivery
+from app.modules.deliveries.models import Delivery, DeliveryItem
 from app.modules.labour.models import Attendance, WageSettlement
 from app.modules.labour.schemas import AttendanceIn, SettlementIn, SettlementPreview, StaffDues
 from app.modules.masters.models import Site, Staff, Vehicle
@@ -152,6 +152,23 @@ def preview(db: Session, staff_id: int, period_from: dt.date, period_to: dt.date
             case((Delivery.hand_fill_pay > 0, Delivery.trips), else_=0),
             Delivery.hand_fill_pay,
             [Delivery.driver_id == staff_id, Delivery.delivered.is_(True)],
+        ),
+        # Materials added on top that he filled by bucket, or (the challan's driver) by hand for an extra sum.
+        (
+            Delivery,
+            DeliveryItem.loader_trips,
+            DeliveryItem.loader_pay,
+            [
+                DeliveryItem.delivery_id == Delivery.id,
+                DeliveryItem.loader_driver_id == staff_id,
+                Delivery.delivered.is_(True),
+            ],
+        ),
+        (
+            Delivery,
+            case((DeliveryItem.hand_fill_pay > 0, 1), else_=0),
+            DeliveryItem.hand_fill_pay,
+            [DeliveryItem.delivery_id == Delivery.id, Delivery.driver_id == staff_id, Delivery.delivered.is_(True)],
         ),
         (Purchase, Purchase.trips, Purchase.trip_pay, [Purchase.driver_id == staff_id, Purchase.transport_by == "own"]),
         (Rental, Rental.trips, Rental.trip_pay, [Rental.operator_id == staff_id]),

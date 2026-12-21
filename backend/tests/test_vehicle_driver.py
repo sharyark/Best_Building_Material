@@ -39,10 +39,26 @@ def test_vehicle_with_driver_is_locked_to_him(world):
     assert s["driver_id"] == regular and s["source"] == "regular"
     assert s["locked"] and s["allowed_driver_ids"] == [regular]
 
-    purchase(world, "10", "2000")
-    err = world.post("/deliveries", {**_challan_body(world), "driver_id": spare["id"]}, expect=400)
+    # a purchase brought by our tractor takes only its own driver
+    err = world.post("/purchases", {**_purchase_body(world), "driver_id": spare["id"]}, expect=400)
     assert err["code"] == "DRIVER_NOT_ALLOWED"
-    assert challan(world, "1", driver_id=regular)["driver_id"] == regular
+    assert (
+        purchase(world, "10", "2000", transport_by="own", vehicle_id=tractor, driver_id=regular)["driver_id"] == regular
+    )
+
+
+def test_a_challan_can_put_any_driver_on_any_vehicle(world):
+    """On a challan the vehicle's own driver is only suggested: the munshi picks a driver (his vehicle comes along)
+    and may then change either."""
+    tractor, regular = world.tractor["id"], world.driver["id"]
+    spare = new_driver(world, "Spare Driver")
+    other_vehicle = world.post("/masters/vehicles", {"type": "tractor_trolley", "name": "Tractor-2"})
+    busy = new_driver(world, "Busy Driver", other_vehicle["id"])
+    purchase(world, "10", "2000")
+    assert challan(world, "1", driver_id=spare["id"])["driver_id"] == spare["id"]
+    assert challan(world, "1", driver_id=busy["id"])["driver_id"] == busy["id"]
+    # the vehicle's suggestion is unchanged: still its own driver
+    assert suggestion(world, tractor)["driver_id"] == regular
 
 
 def test_absent_driver_lets_a_free_driver_stand_in_for_the_day(world, accountant):
@@ -57,10 +73,10 @@ def test_absent_driver_lets_a_free_driver_stand_in_for_the_day(world, accountant
     # only drivers with no vehicle of their own; the other tractor's driver is not offered
     assert s["allowed_driver_ids"] == [spare["id"]]
 
-    purchase(world, "10", "2000")
-    err = world.post("/deliveries", {**_challan_body(world), "driver_id": busy["id"]}, expect=400)
+    err = world.post("/purchases", {**_purchase_body(world), "driver_id": busy["id"]}, expect=400)
     assert err["code"] == "DRIVER_NOT_ALLOWED"
 
+    purchase(world, "10", "2000")
     # the munshi picks the spare once; the vehicle's next entries that day get the spare
     challan(world, "1", driver_id=spare["id"])
     s = world.c.get(f"/api/v1/masters/vehicles/{tractor}/driver", params={"on": str(TODAY)}, headers=accountant).json()
@@ -120,6 +136,11 @@ def test_editing_an_old_entry_keeps_its_driver_after_masters_change(world):
     assert r.status_code == 200, r.text
 
 
+def _purchase_body(w):
+    return {"date": str(TODAY), "supplier_id": w.supplier["id"], "transport_by": "own", "vehicle_id": w.tractor["id"],
+            "lines": [{"material_id": w.rait["id"], "qty": "1", "rate": "2000"}]}  # fmt: skip
+
+
 def _challan_body(w):
     return {"date": str(TODAY), "customer_id": w.customer["id"], "site_id": w.site["id"],
-            "material_id": w.rait["id"], "qty": "1", "vehicle_id": w.tractor["id"]}  # fmt: skip
+            "material_id": w.rait["id"], "qty": "1", "vehicle_id": w.tractor["id"], "driver_id": w.driver["id"]}  # fmt: skip

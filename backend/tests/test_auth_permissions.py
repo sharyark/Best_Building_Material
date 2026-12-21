@@ -78,7 +78,7 @@ def test_accountant_cannot_void_see_profit_or_manage_users(world, accountant):
     assert c.get(f"/api/v1/reports/khata/{world.customer['id']}", headers=accountant).status_code == 200
     assert c.get("/api/v1/reports/dashboard", headers=accountant).status_code == 200
     ok = acct_post("/deliveries", {"date": str(TODAY), "customer_id": world.customer["id"],
-                                   "material_id": world.rait["id"], "qty": "1"})  # fmt: skip
+                                   "material_id": world.rait["id"], "qty": "1", "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]})  # fmt: skip
     assert ok.status_code == 201
     assert acct_post("/masters/parties", {"type": "customer", "name": "New"}).status_code == 201
     # opening balances are admin-only (one-time setup)

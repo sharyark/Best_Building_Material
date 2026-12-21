@@ -14,4 +14,6 @@ def upgrade():
 
 
 def downgrade():
+    if op.get_bind().scalar(sa.text("SELECT count(*) FROM deliveries WHERE hand_fill_pay <> 0")):
+        raise RuntimeError("Challans pay drivers for hand fills. Downgrading would discard that pay.")
     op.drop_column("deliveries", "hand_fill_pay")

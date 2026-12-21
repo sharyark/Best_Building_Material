@@ -81,12 +81,17 @@ def test_trip_pay_on_own_vehicle_purchase_only(world):
     assert D(khata(world)["trip_balance"]) == 400
 
 
-def test_trip_pay_needs_a_driver(world):
+def test_a_transported_challan_needs_its_vehicle_and_driver(world):
     purchase(world, "10", "2000")
     body = {"date": str(TODAY), "customer_id": world.customer["id"], "site_id": world.site["id"],
             "material_id": world.rait["id"], "qty": "1", "trip_pay": "200"}  # fmt: skip
     err = world.post("/deliveries", body, expect=400)
-    assert err["code"] == "TRIP_PAY_NEEDS_DRIVER"
+    assert err["code"] == "VEHICLE_REQUIRED" and err["message"] == "Pick the vehicle that carries this challan."
+    err = world.post("/deliveries", {**body, "vehicle_id": world.tractor["id"]}, expect=400)
+    assert err["code"] == "DRIVER_REQUIRED" and err["message"] == "Pick the driver of this challan."
+    # a local pickup needs neither
+    pickup = world.post("/deliveries", {**body, "trip_pay": None, "local_pickup": True})
+    assert pickup["vehicle_id"] is None and pickup["driver_id"] is None
 
 
 def test_per_trip_worker_is_not_paid_twice(world):
@@ -315,5 +320,5 @@ def test_typed_trips_apply_only_to_bags_and_pieces(world):
                                         "material_id": cement["id"], "qty": "10", "local_pickup": True, "trips": 2})  # fmt: skip
     assert pickup["trips"] == 0
     r = world.c.post("/api/v1/deliveries", json={"date": str(TODAY), "customer_id": world.customer["id"],
-                     "material_id": cement["id"], "qty": "10", "trips": 0}, headers=world.h)  # fmt: skip
+                     "material_id": cement["id"], "qty": "10", "trips": 0, "vehicle_id": world.tractor["id"], "driver_id": world.driver["id"]}, headers=world.h)  # fmt: skip
     assert r.status_code == 422

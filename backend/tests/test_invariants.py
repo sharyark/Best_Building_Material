@@ -45,6 +45,8 @@ def test_invariants_survive_edits_voids_and_counts(world, db):
         "material_id": world.rait["id"],
         "qty": "5",
         "edit_reason": "qty corrected",
+        "vehicle_id": world.tractor["id"],
+        "driver_id": world.driver["id"],
     }
     world.c.put(f"/api/v1/deliveries/{docs[0]['id']}", json=body, headers=world.h)
     world.post(f"/deliveries/{docs[1]['id']}/void", {"reason": "mistake entry"}, expect=200)

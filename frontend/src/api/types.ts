@@ -202,6 +202,13 @@ export interface DeliveryItem {
   discount_per_unit: Decimal
   amount: Decimal
   cost_amount: Decimal
+  /** How this material was filled into the trolley, if noted: same rules and pay as the challan's own fill. */
+  loading?: Loading | null
+  loader_vehicle_id?: number | null
+  loader_driver_id?: number | null
+  loader_trips?: number
+  loader_pay?: Decimal
+  hand_fill_pay?: Decimal
 }
 export type LoadUnit = 'dumper' | 'bucket'
 export type Loading = 'bucket' | 'hand'
