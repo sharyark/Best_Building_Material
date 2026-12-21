@@ -27,6 +27,13 @@ class DeliveryItemIn(BaseModel):
     rate: PositiveMoney | None = None  # per load/unit; omitted -> customer rate card / material default
     load_unit: Literal["dumper", "bucket"] | None = None
     discount_per_unit: MoneyIn = Decimal("0")
+    # Optional, trolley challans only, same rules as the challan's own fill: bucket (loader driver paid one trip per
+    # load of this material; `loader_pay` omitted -> trips x his usual rate) or hand (optional extra for the driver).
+    loading: Literal["bucket", "hand"] | None = None
+    loader_vehicle_id: int | None = None
+    loader_driver_id: int | None = None
+    loader_pay: MoneyIn | None = None
+    hand_fill_pay: MoneyIn = Decimal("0")
 
 
 class DeliveryItemOut(BaseModel):
@@ -43,6 +50,12 @@ class DeliveryItemOut(BaseModel):
     discount_per_unit: Decimal
     amount: Decimal
     cost_amount: Decimal
+    loading: str | None
+    loader_vehicle_id: int | None
+    loader_driver_id: int | None
+    loader_trips: int
+    loader_pay: Decimal
+    hand_fill_pay: Decimal
 
 
 class DeliveryIn(EditableIn):

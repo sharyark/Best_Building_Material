@@ -98,5 +98,13 @@ class DeliveryItem(Base):
     discount_per_unit: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
     amount: Mapped[Decimal] = mapped_column(Money)
     cost_amount: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    # How this material went into the trolley (optional), like the challan's own fill: a bucket fill pays its loader
+    # driver one trip per load of it; a hand fill may give the challan's driver an extra sum.
+    loading: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    loader_vehicle_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("vehicles.id"), nullable=True)
+    loader_driver_id: Mapped[int | None] = mapped_column(BigIntFK, ForeignKey("staff.id"), nullable=True)
+    loader_trips: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    loader_pay: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
+    hand_fill_pay: Mapped[Decimal] = mapped_column(Money, default=0, server_default="0")
 
     delivery: Mapped[Delivery] = relationship(back_populates="items")

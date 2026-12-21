@@ -20,13 +20,24 @@ body { margin: 0; background: var(--bg); }
 
 /* Challan: vehicle type picker sits above the form, large for thumbs. */
 .challan-vehicle-type { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-width: 560px; }
-@media (max-width: 640px) {
-  .challan-vehicle-type .ant-segmented-group { flex-wrap: wrap; }
-  .challan-vehicle-type .ant-segmented-block .ant-segmented-item { flex: 0 0 50%; }
+.challan-vehicle-type label { cursor: pointer; }
+/* The chosen vehicle stands out, so the munshi sees at a glance which challan he is filling. */
+.challan-vehicle-type.is-chosen .ant-select-selector { border-color: var(--acc) !important; border-width: 2px !important; }
+.challan-vehicle-type.is-chosen .ant-select-selection-item { color: var(--acc); font-weight: 600; }
+.mode-option { display: grid; line-height: 1.3; padding: 4px 0; }
+.mode-option small { color: var(--mute); font-size: 12px; white-space: normal; }
+.challan-mode-empty {
+  display: flex; align-items: center; gap: 12px; max-width: 560px; padding: 16px; margin-bottom: 14px;
+  background: var(--soft); border: 1px dashed var(--line); border-radius: 12px; color: var(--ink);
 }
-.challan-vehicle-type .ant-segmented-item-selected { background: var(--acc); color: #fff; }
+.challan-mode-empty .anticon { font-size: 24px; color: var(--acc); }
+.challan-body { animation: challan-open .18s ease-out; }
+@keyframes challan-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .challan-body { animation: none; } }
 .challan-extra { background: var(--soft); border-radius: 10px; padding: 10px 6px 0; margin: 0 0 12px !important; }
 .challan-extra-hint { display: inline-block; margin-top: 34px; }
+/* The optional "Fill by" of an added material: a small link, so it stays out of the way until wanted. */
+.extra-fill-toggle { padding-left: 0; margin-bottom: 8px; color: var(--link); }
 /* Remove (×) beside an added material, lined up with its input rather than its label. */
 .extra-remove { display: flex; align-items: flex-start; padding-top: 30px; }
 @media (max-width: 575px) { .challan-extra-hint { margin: 0 0 10px; } }
@@ -155,9 +166,6 @@ body { margin: 0; background: var(--bg); }
 .fuel-actions .ant-btn { border-left: 4px solid var(--acc); }
 .fuel-actions .ant-btn:disabled { border-color: var(--line); color: var(--mute); }
 .entry-step { margin: 4px 0 12px; font: 700 17px/1.3 var(--font-head); color: var(--ink); }
-.challan-vehicle-type .ant-segmented-item-label { display: grid; place-items: center; height: 48px; }
-.pickup-choice { display: grid; line-height: 1.25; }
-.pickup-choice small { font-size: 12px; }
 .optional-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .optional-actions:empty { display: none; }
 .optional-actions .ant-btn { color: var(--link); }
@@ -193,7 +201,6 @@ body { margin: 0; background: var(--bg); }
   .ant-modal .ant-modal-content { padding: 16px; }
   .ant-radio-group .ant-radio-button-wrapper { padding-inline: 9px; }
 }
-.challan-vehicle-type .ant-segmented-item-selected .ant-segmented-item-label { color: #fff; }
 .ant-form-item { scroll-margin-top: 80px; }
 @media (max-width: 767px) {
   .entry-list .ant-table-content > table > tbody > .ant-table-row:has([data-label]) {

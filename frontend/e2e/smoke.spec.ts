@@ -128,6 +128,11 @@ test.describe('admin', () => {
 
   test('keyboard-first challan entry: type, Enter, save, form resets', async () => {
     await page.goto('/challans')
+    // nothing but the vehicle list until one is picked; then the cursor moves on to the customer
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveCount(0)
+    await page.getByLabel('1 · How does the material go?').fill('Local')
+    await page.keyboard.press('Enter')
+    await expect(page.getByLabel('Customer', { exact: true })).toBeFocused()
     await page.getByLabel('Customer', { exact: true }).fill('Khan')
     await page.keyboard.press('Enter')
     await page.getByLabel('Material', { exact: true }).fill('Rait')
@@ -138,6 +143,11 @@ test.describe('admin', () => {
     await expect(page.getByText(/Yard stock: .* of Rait/)).toBeVisible()
     await page.getByLabel('Qty', { exact: true }).press('Enter')
     await expect(page.getByText(/(Challan|Order) CH\/.* saved/)).toBeVisible()
+    // the next challan starts again from the vehicle list, empty and focused
+    await expect(page.getByLabel('1 · How does the material go?')).toBeFocused()
+    await expect(page.getByLabel('Qty', { exact: true })).toHaveCount(0)
+    await page.getByLabel('1 · How does the material go?').fill('Local')
+    await page.keyboard.press('Enter')
     await expect(page.getByLabel('Qty', { exact: true })).toHaveValue('')
     await expect(page.getByLabel('Rate', { exact: true })).toHaveValue('')
     expect(errors).toEqual([])
@@ -145,6 +155,8 @@ test.describe('admin', () => {
 
   test('a new customer can be added from inside the challan form and is selected', async () => {
     await page.goto('/challans')
+    await page.getByLabel('1 · How does the material go?').fill('Tractor')
+    await page.keyboard.press('Enter')
     const name = `Quick Customer ${Date.now()}`
     await page.getByLabel('Customer', { exact: true }).fill(name)
     await page.getByRole('button', { name: /New customer/ }).click()

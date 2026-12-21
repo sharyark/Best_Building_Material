@@ -73,7 +73,7 @@ def _validate(
         raise NotFound("Driver not found")
     if saved is None or (saved.vehicle_id, saved.driver_id) != (data.vehicle_id, data.driver_id):
         masters.ensure_driver_allowed(db, data.vehicle_id, data.driver_id, data.date)
-    _validate_loading(db, data, material, saved)
+    _validate_loading(db, data, material, items)
     return customer, material, items
 
 
@@ -108,20 +108,29 @@ def _validate_items(db: Session, data: DeliveryIn, material: Material) -> list[t
     return items
 
 
-def _validate_loading(db: Session, data: DeliveryIn, material: Material, saved: Delivery | None) -> None:
-    loader_given = data.loader_vehicle_id is not None or data.loader_driver_id is not None or data.loader_pay
-    if data.hand_fill_pay and data.loading != "hand":
+def _validate_loading(db: Session, data: DeliveryIn, material: Material, items) -> None:
+    _check_fill(db, data, material, data, data.load_unit, "the trolley")
+    for item, m in items:
+        load_unit = data.load_unit if item.kind == "half" else item.load_unit
+        _check_fill(db, data, m, item, load_unit, f"the {m.name}")
+
+
+def _check_fill(db: Session, data: DeliveryIn, material: Material, fill, load_unit: str | None, what: str) -> None:
+    """How the challan's material, or one added on top (`fill`), went into the trolley: by a loader's bucket or by
+    hand. The same rules hold for both, so a material added on top is filled and paid exactly like the main one."""
+    loader_given = fill.loader_vehicle_id is not None or fill.loader_driver_id is not None or fill.loader_pay
+    if fill.hand_fill_pay and fill.loading != "hand":
         raise DomainError("Hand fill pay is only for a trolley filled by hand.", code="HAND_FILL_PAY_NOT_ALLOWED")
-    if data.hand_fill_pay and data.driver_id is None:
-        raise DomainError("Pick the driver who filled the trolley by hand.", code="HAND_FILL_PAY_NOT_ALLOWED")
-    if data.loading is None:
+    if fill.hand_fill_pay and data.driver_id is None:
+        raise DomainError(f"Pick the driver who filled {what} by hand.", code="HAND_FILL_PAY_NOT_ALLOWED")
+    if fill.loading is None:
         if loader_given:
             raise DomainError("Choose bucket fill to record the loader and its driver.", code="LOADER_NEEDS_BUCKET")
         return
     vehicle = db.get(Vehicle, data.vehicle_id) if data.vehicle_id else None
-    if data.local_pickup or data.load_unit or (vehicle is not None and vehicle.type != "tractor_trolley"):
+    if data.local_pickup or load_unit or (vehicle is not None and vehicle.type != "tractor_trolley"):
         raise DomainError("Bucket or hand fill applies only to tractor trolley loads.", code="LOADING_NOT_ALLOWED")
-    if data.loading == "hand":
+    if fill.loading == "hand":
         if loader_given:
             raise DomainError("A hand-filled trolley has no loader or loader driver.", code="LOADER_NEEDS_BUCKET")
         return
@@ -131,14 +140,14 @@ def _validate_loading(db: Session, data: DeliveryIn, material: Material, saved: 
             f"{material.name} is counted in {material.unit}s, so the trolley is filled by hand, not by bucket.",
             code="LOADING_NOT_ALLOWED",
         )
-    if data.loader_driver_id is None:
-        raise DomainError("Pick the loader driver who filled the trolley.", code="LOADER_DRIVER_REQUIRED")
-    if data.loader_vehicle_id is not None:
-        loader = db.get(Vehicle, data.loader_vehicle_id)
+    if fill.loader_driver_id is None:
+        raise DomainError(f"Pick the loader driver who filled {what}.", code="LOADER_DRIVER_REQUIRED")
+    if fill.loader_vehicle_id is not None:
+        loader = db.get(Vehicle, fill.loader_vehicle_id)
         if loader is None or loader.type not in FILLER_TYPES:
             raise NotFound("Bucket filler not found")
     # Any driver may work the bucket that day (the munshi picks who), so the vehicle's own-driver rule is not applied.
-    if not db.get(Staff, data.loader_driver_id):
+    if not db.get(Staff, fill.loader_driver_id):
         raise NotFound("Loader driver not found")
 
 
@@ -216,10 +225,18 @@ def _item(
     rate = item.rate or masters.lookup_sale_rate(db, customer.id, m.id, data.date, load_unit).rate
     if item.discount_per_unit > rate:
         raise DomainError(f"Discount exceeds the {m.name} rate.", code="DISCOUNT_EXCEEDS_RATE")
+    bucket = item.loading == "bucket"
+    # One fill per load of it, like the main material (half a trolley of crush is still one fill).
+    loader_trips = max(1, math.ceil(qty)) if bucket else 0
+    loader_driver_id = item.loader_driver_id if bucket else None
+    loader_pay, _ = masters.trip_pay_for(db, loader_driver_id, item.loader_pay, loader_trips)
     return DeliveryItem(
         position=pos, kind=item.kind, material_id=m.id, qty=qty, unit=unit_of(load_unit, m), load_unit=load_unit,
         stock_qty=q3(qty * masters.load_factor(m, load_unit)), rate=rate, discount_per_unit=item.discount_per_unit,
         amount=money(qty * (rate - item.discount_per_unit)), cost_amount=money(ZERO),
+        loading=item.loading, loader_vehicle_id=item.loader_vehicle_id if bucket else None,
+        loader_driver_id=loader_driver_id, loader_trips=loader_trips, loader_pay=loader_pay,
+        hand_fill_pay=money(item.hand_fill_pay if item.loading == "hand" else ZERO),
     )  # fmt: skip
 
 
@@ -249,6 +266,17 @@ def _post(db: Session, d: Delivery, allow_negative: bool) -> None:
         narration += f" (bucket fill: {loader_driver.name})"
     if d.hand_fill_pay and driver:
         narration += f" (hand fill by {driver.name}: {d.hand_fill_pay})"
+    # Materials added on top that were filled on their own: their loader driver's trips, or the driver's extra.
+    fill_lines = []
+    for item in d.items:
+        name = db.get(Material, item.material_id).name
+        item_loader = db.get(Staff, item.loader_driver_id) if item.loader_driver_id else None
+        if item_loader:
+            narration += f" ({name} bucket fill: {item_loader.name})"
+            fill_lines += rules.trip_pay(Chart(db), item_loader.account_id, item.loader_pay, item.loader_vehicle_id)
+        if item.hand_fill_pay and driver:
+            narration += f" ({name} hand fill by {driver.name}: {item.hand_fill_pay})"
+            fill_lines += rules.trip_pay(Chart(db), driver.account_id, item.hand_fill_pay, d.vehicle_id)
     entry = post(
         db,
         date=d.date,
@@ -262,7 +290,8 @@ def _post(db: Session, d: Delivery, allow_negative: bool) -> None:
         + rules.trip_pay(
             Chart(db), loader_driver.account_id if loader_driver else None, d.loader_pay, d.loader_vehicle_id
         )
-        + rules.trip_pay(Chart(db), driver.account_id if driver else None, d.hand_fill_pay, d.vehicle_id),
+        + rules.trip_pay(Chart(db), driver.account_id if driver else None, d.hand_fill_pay, d.vehicle_id)
+        + fill_lines,
     )  # fmt: skip
     d.journal_id = entry.id
 

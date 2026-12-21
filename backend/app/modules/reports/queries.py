@@ -288,6 +288,21 @@ def trip_money(db: Session, staff: Staff, date_from: dt.date, date_to: dt.date) 
         ),
         # trolleys the driver filled by hand himself, for extra pay
         (Delivery, Delivery.driver_id, Delivery.trips, Delivery.hand_fill_pay, [Delivery.delivered.is_(True)]),
+        # materials added on top, filled on their own by bucket or by the driver's hand
+        (
+            Delivery,
+            DeliveryItem.loader_driver_id,
+            DeliveryItem.loader_trips,
+            DeliveryItem.loader_pay,
+            [Delivery.delivered.is_(True), DeliveryItem.delivery_id == Delivery.id],
+        ),
+        (
+            Delivery,
+            Delivery.driver_id,
+            case((DeliveryItem.hand_fill_pay > 0, 1), else_=0),
+            DeliveryItem.hand_fill_pay,
+            [Delivery.delivered.is_(True), DeliveryItem.delivery_id == Delivery.id],
+        ),
         (Purchase, Purchase.driver_id, Purchase.trips, Purchase.trip_pay, [Purchase.transport_by == "own"]),
         (Rental, Rental.operator_id, Rental.trips, Rental.trip_pay, []),
     ):
@@ -479,14 +494,16 @@ def vehicle_pnl(db: Session, date_from: dt.date, date_to: dt.date) -> ReportTabl
     ):
         by_vehicle[vehicle_id][code] += Decimal(net)
     trips: dict[int, int] = defaultdict(int)
-    # a loader's trips are the trolleys it filled
-    for vehicle_col, count_col in (
+    # a loader's trips are the trolleys it filled, and the materials added on top that it filled on their own
+    for vehicle_col, count_col, *link in (
         (Delivery.vehicle_id, Delivery.trips),
         (Delivery.loader_vehicle_id, Delivery.loader_trips),
+        (DeliveryItem.loader_vehicle_id, DeliveryItem.loader_trips, DeliveryItem.delivery_id == Delivery.id),
     ):
         for vid, n in db.execute(
             select(vehicle_col, func.sum(count_col))
             .where(
+                *link,
                 Delivery.status == "active",
                 Delivery.delivered.is_(True),
                 vehicle_col.is_not(None),
@@ -981,13 +998,14 @@ def dashboard(db: Session, *, with_profit: bool = False, on: dt.date | None = No
 
     # Every vehicle, with today's challan + rental count, so idle ones are visible too.
     trips_today_by_vehicle: dict[int, int] = defaultdict(int)
-    for vehicle_col, count_col in (
+    for vehicle_col, count_col, *link in (
         (Delivery.vehicle_id, Delivery.trips),
         (Delivery.loader_vehicle_id, Delivery.loader_trips),
+        (DeliveryItem.loader_vehicle_id, DeliveryItem.loader_trips, DeliveryItem.delivery_id == Delivery.id),
     ):
         for vid, n in db.execute(
             select(vehicle_col, func.sum(count_col))
-            .where(active, Delivery.date == today, vehicle_col.is_not(None))
+            .where(*link, active, Delivery.date == today, vehicle_col.is_not(None))
             .group_by(vehicle_col)
         ):
             trips_today_by_vehicle[vid] += n or 0
@@ -1133,6 +1151,15 @@ def _names(db: Session, model, ids: set) -> dict[int, str]:
     return dict(db.execute(select(model.id, model.name).where(model.id.in_(ids))).all()) if ids else {}
 
 
+def _item_fill(i: DeliveryItem, staff: dict) -> str:
+    """ " (bucket: Gulzar)" / " (hand, driver +150.00)" after a material added on top that was filled on its own."""
+    if i.loading == "bucket":
+        return f" (bucket: {staff.get(i.loader_driver_id, '')})"
+    if i.loading == "hand":
+        return f" (hand, driver +{fmt_money(i.hand_fill_pay)})" if i.hand_fill_pay else " (hand)"
+    return ""
+
+
 def challan_register(
     db: Session, date_from: dt.date, date_to: dt.date, customer_id: int | None = None, status: str | None = None
 ) -> ReportTable:
@@ -1150,7 +1177,13 @@ def challan_register(
         db, Material, {d.material_id for d in deliveries} | {i.material_id for d in deliveries for i in d.items}
     )
     vehicle = _names(db, Vehicle, {d.vehicle_id for d in deliveries})
-    staff = _names(db, Staff, {d.driver_id for d in deliveries} | {d.loader_driver_id for d in deliveries})
+    staff = _names(
+        db,
+        Staff,
+        {d.driver_id for d in deliveries}
+        | {d.loader_driver_id for d in deliveries}
+        | {i.loader_driver_id for d in deliveries for i in d.items},
+    )
     receipt_ids = {d.receipt_id for d in deliveries} - {None}
     paid = (
         dict(db.execute(select(Payment.id, Payment.amount).where(Payment.id.in_(receipt_ids))).all())
@@ -1175,7 +1208,7 @@ def challan_register(
                 "sale_amount": d.sale_amount,
                 "extra_material": "; ".join(
                     f"{material.get(i.material_id, '')}{' (other half)' if i.kind == 'half' else ''} "
-                    f"{fmt_qty(i.qty)} {i.unit} @ {fmt_money(i.rate - i.discount_per_unit)}"
+                    f"{fmt_qty(i.qty)} {i.unit} @ {fmt_money(i.rate - i.discount_per_unit)}" + _item_fill(i, staff)
                     for i in d.items
                 ),
                 "extra_amount": d.extra_amount or None,

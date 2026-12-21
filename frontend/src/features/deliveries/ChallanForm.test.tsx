@@ -101,6 +101,12 @@ async function saveChanges(reason = 'qty corrected') {
   await userEvent.click(screen.getByRole('button', { name: /Save changes/ }))
 }
 
+/** Picks how the material goes from the first list; a new challan shows nothing else until then. */
+async function pickMode(title: 'Tractor trolley' | 'Dumper' | 'Loader rickshaw' | 'Local pickup') {
+  await userEvent.click(screen.getByLabelText('1 · How does the material go?'))
+  await userEvent.click((await screen.findAllByTitle(title)).pop()!)
+}
+
 describe('ChallanForm (edit mode)', () => {
   const original = api.defaults.adapter
   afterEach(() => {
@@ -198,6 +204,7 @@ describe('ChallanForm loads', () => {
   it('a new half load: quantity 0.5, the first loose material added is the other half, the next is typed', async () => {
     setup([])
     renderForm(vi.fn(), null)
+    await pickMode('Tractor trolley')
     await userEvent.click(screen.getByLabelText('Customer'))
     await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
     await userEvent.click(screen.getByLabelText('Material'))
@@ -255,7 +262,7 @@ describe('ChallanForm loads', () => {
     const puts = setup([(c) => ok(c, delivery)])
     const onSaved = renderForm(vi.fn(), { ...delivery, material_id: 6, unit: 'piece', qty: '200', stock_qty: '200', sale_rate: '92' })
     await userEvent.click(await screen.findByText('+ Additional material'))
-    if (vehicle !== 'Tractor') await userEvent.click(screen.getByText('rickshaw'))
+    if (vehicle !== 'Tractor') await pickMode('Loader rickshaw')
     await userEvent.click(screen.getByLabelText('Additional material'))
     await userEvent.click(await screen.findByTitle('Cement (bag)'))
     await userEvent.type(await screen.findByLabelText(/Cement \(bags\)/), '5')
@@ -301,7 +308,7 @@ describe('ChallanForm loads', () => {
     const puts = setup([(c) => ok(c, delivery)])
     renderForm(vi.fn(), { ...delivery, material_id: 6, unit: 'piece', qty: '200', stock_qty: '200', sale_rate: '92' })
     await userEvent.click(await screen.findByText('+ Additional material'))
-    await userEvent.click(screen.getByText('rickshaw'))
+    await pickMode('Loader rickshaw')
     await userEvent.click(screen.getByLabelText('Additional material'))
     // on a loader challan loose material is listed by the loader, bags and pieces in their own unit
     expect(await screen.findByTitle('Cement (bag)')).toBeInTheDocument()
@@ -310,9 +317,9 @@ describe('ChallanForm loads', () => {
     await userEvent.click(await screen.findByTitle('Crush (loader)'))
     await userEvent.type(await screen.findByLabelText('Crush (loaders)'), '2')
     // back on the tractor the same number would mean trolleys, so it is cleared
-    await userEvent.click(screen.getByText('Tractor'))
+    await pickMode('Tractor trolley')
     expect(await screen.findByLabelText('Crush (trolleys)')).toHaveValue('')
-    await userEvent.click(screen.getByText('rickshaw'))
+    await pickMode('Loader rickshaw')
     await userEvent.type(await screen.findByLabelText('Crush (loaders)'), '2')
     expect(await screen.findByText(/1 loader = 0\.25 trolley/)).toBeInTheDocument()
     await saveChanges()
@@ -404,6 +411,7 @@ describe('ChallanForm payment (new challan)', () => {
   })
 
   async function fillChallan() {
+    await pickMode('Tractor trolley')
     await userEvent.click(screen.getByLabelText('Customer'))
     await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
     await userEvent.click(screen.getByLabelText('Material'))
@@ -412,11 +420,32 @@ describe('ChallanForm payment (new challan)', () => {
     await waitFor(() => expect(screen.getByText(/^Total:/).textContent).toMatch(/6,000/))
   }
 
-  it('clears remembered transport and sells bags as a local pickup', async () => {
-    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_type: 'loader', vehicle_id: 7, driver_id: 8 }))
+  it('a new challan shows only the vehicle list until one is picked, then opens its form at the customer', async () => {
     setup([])
     renderForm(vi.fn(), null)
-    await userEvent.click(screen.getByText('Local pickup'))
+    expect(screen.getByText(/Choose the vehicle first/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Customer')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Save & next/ })).not.toBeInTheDocument()
+    await pickMode('Loader rickshaw')
+    expect(screen.queryByText(/Choose the vehicle first/)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Customer')).toHaveFocus())
+    expect(screen.getByLabelText('Loader driver')).toBeInTheDocument()
+  }, 15_000)
+
+  it('changing the vehicle clears a loose quantity, so 2 trolleys never become 2 loaders', async () => {
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillChallan()
+    expect(screen.getByLabelText('Trolleys')).toHaveValue('2')
+    await pickMode('Loader rickshaw')
+    expect(await screen.findByLabelText('Loaders')).toHaveValue('')
+  }, 20_000)
+
+  it('clears remembered transport and sells bags as a local pickup', async () => {
+    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_id: 7, driver_id: 8 }))
+    setup([])
+    renderForm(vi.fn(), null)
+    await pickMode('Local pickup')
     expect(screen.queryByLabelText('Driver')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Freight (bhara)')).not.toBeInTheDocument()
     await userEvent.click(screen.getByLabelText('Customer'))
@@ -446,13 +475,16 @@ describe('ChallanForm payment (new challan)', () => {
     expect(screen.getByText(/^Total:/).textContent).toMatch(/5,900/)
     await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
     await waitFor(() => expect(posts[0]).toMatchObject({ discount_per_unit: '50', delivered: false }))
+    await pickMode('Tractor trolley')
     expect(await screen.findByText('+ Discount')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Discount per unit (Rs)')).not.toBeInTheDocument()
   }, 20_000)
 
   it('opens on today even if the last challan was on an older date', async () => {
-    localStorage.setItem('hisaab.challan.last', JSON.stringify({ date: '2026-01-15', vehicle_type: 'tractor_trolley' }))
+    localStorage.setItem('hisaab.challan.last', JSON.stringify({ date: '2026-01-15' }))
     setup([])
     renderForm(vi.fn(), null)
+    await pickMode('Tractor trolley')
     expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe(dayjs().format('DD-MM-YYYY'))
   })
 
@@ -521,6 +553,7 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
   })
 
   async function fillTrolleys(n: string) {
+    await pickMode('Tractor trolley')
     await userEvent.click(screen.getByLabelText('Customer'))
     await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
     await userEvent.click(screen.getByLabelText('Material'))
@@ -549,7 +582,8 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ loading: 'hand', loader_vehicle_id: null, loader_driver_id: null, loader_pay: null })
-    await waitFor(() => expect(screen.getByLabelText('Customer')).toHaveFocus())
+    await waitFor(() => expect(screen.getByLabelText('1 · How does the material go?')).toHaveFocus())
+    expect(screen.queryByLabelText('Customer')).not.toBeInTheDocument()
     await fillTrolleys('1')
     await waitFor(() => expect(screen.getByLabelText('Trip pay (loader driver)')).toHaveValue('100.00'))
     await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
@@ -599,7 +633,7 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
   it('hand fill: the tractor driver can be given an extra sum the munshi types', async () => {
     moreVehicles = [{ id: 12, type: 'tractor_trolley', name: 'Tractor-1', reg_no: null, capacity: null, meter_type: 'km', is_active: true }]
     moreStaff = [{ id: 9, name: 'Ali', phone: null, role: 'driver', wage_type: 'monthly', wage_amount: '18000', trip_rate: '200', default_vehicle_id: 12, account_id: 82, is_active: true }]
-    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_type: 'tractor_trolley', vehicle_id: 12, driver_id: 9 }))
+    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_id: 12, driver_id: 9 }))
     setup([])
     renderForm(vi.fn(), null)
     await fillTrolleys('2')
@@ -617,7 +651,8 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ loading: 'hand', driver_id: 9, trip_pay: '400.00', hand_fill_pay: '150', loader_driver_id: null })
     // the next challan starts without it
-    await waitFor(() => expect(screen.getByLabelText('Customer')).toHaveFocus())
+    await waitFor(() => expect(screen.getByLabelText('1 · How does the material go?')).toHaveFocus())
+    expect(screen.queryByLabelText('Customer')).not.toBeInTheDocument()
     await fillTrolleys('1')
     await userEvent.click(screen.getByText('Hand'))
     expect(await screen.findByRole('checkbox', { name: /Extra for the driver/ })).not.toBeChecked()
@@ -626,9 +661,67 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     expect(posts[1]).toMatchObject({ loading: 'hand', hand_fill_pay: '0' })
   }, 30_000)
 
+  async function addMaterial(title: string) {
+    await userEvent.click(screen.getByText('+ Additional material'))
+    await userEvent.click(screen.getAllByLabelText('Additional material').pop()!)
+    await userEvent.click((await screen.findAllByTitle(title)).pop()!)
+  }
+
+  it('an added material can be filled by bucket on its own, its loader driver paid one trip', async () => {
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('1')
+    await addMaterial('Crush (trolley)')
+    await userEvent.type(await screen.findByLabelText('Crush (trolleys)'), '0.5')
+    // nothing about the fill until the munshi asks for it
+    expect(screen.queryByText('Crush filled by')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('+ Fill by (optional)'))
+    // loose material: bucket by itself, the challan's bucket filler and its own driver, one fill = one trip
+    await waitFor(() => expect(screen.getByLabelText('Crush: loader trip pay')).toHaveValue('100.00'))
+    expect(screen.getByLabelText('Crush: loader driver')).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ items: [{ material_id: 4, qty: '0.5', loading: 'bucket', loader_vehicle_id: 7, loader_driver_id: 8, loader_pay: '100.00', hand_fill_pay: '0' }] })
+  }, 30_000)
+
+  it('an added bag material is filled by hand, and the driver can be given an extra for it', async () => {
+    moreVehicles = [{ id: 12, type: 'tractor_trolley', name: 'Tractor-1', reg_no: null, capacity: null, meter_type: 'km', is_active: true }]
+    moreStaff = [{ id: 9, name: 'Ali', phone: null, role: 'driver', wage_type: 'monthly', wage_amount: '18000', trip_rate: '200', default_vehicle_id: 12, account_id: 82, is_active: true }]
+    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_id: 12, driver_id: 9 }))
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('1')
+    await addMaterial('Cement (bag)')
+    await userEvent.type(await screen.findByLabelText('Cement (bags)'), '10')
+    await userEvent.click(screen.getByText('+ Fill by (optional)'))
+    expect(await screen.findByText('Cement filled by')).toBeInTheDocument()
+    expect(screen.getAllByRole('radio', { name: 'Bucket (loader)' }).pop()).toBeDisabled()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Cement: extra for the driver/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    expect(await screen.findByText('Enter how much the driver gets')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Cement: hand fill pay'), '50')
+    await userEvent.click(screen.getByRole('button', { name: /Save & next/ }))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({ driver_id: 9, items: [{ material_id: 3, loading: 'hand', loader_driver_id: null, loader_pay: null, hand_fill_pay: '50' }] })
+  }, 30_000)
+
+  it('"Remove fill" takes it off again, and a loader rickshaw challan has no fill for added materials', async () => {
+    setup([])
+    renderForm(vi.fn(), null)
+    await fillTrolleys('1')
+    await addMaterial('Crush (trolley)')
+    await userEvent.click(screen.getByText('+ Fill by (optional)'))
+    expect(await screen.findByText('Crush filled by')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Remove fill'))
+    expect(screen.queryByText('Crush filled by')).not.toBeInTheDocument()
+    await pickMode('Loader rickshaw')
+    expect(screen.queryByText('+ Fill by (optional)')).not.toBeInTheDocument()
+  }, 30_000)
+
   it('blocks on a trolley are filled by hand; bucket is not offered for them', async () => {
     setup([])
     renderForm(vi.fn(), null)
+    await pickMode('Tractor trolley')
     await userEvent.click(screen.getByLabelText('Customer'))
     await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
     await userEvent.click(screen.getByLabelText('Material'))
@@ -656,7 +749,7 @@ describe('ChallanForm trolley filling (bucket or hand)', () => {
     renderForm(vi.fn(), null)
     await fillTrolleys('1')
     expect(screen.getByText('Trolley filled by')).toBeInTheDocument()
-    await userEvent.click(screen.getByText('Local pickup'))
+    await pickMode('Local pickup')
     expect(screen.queryByText('Trolley filled by')).not.toBeInTheDocument()
   })
 
@@ -678,9 +771,11 @@ describe('ChallanForm trips for bags and pieces', () => {
   })
 
   it('counts trips from the per-trip size, the munshi can change it, and trip pay follows', async () => {
-    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_type: 'loader', vehicle_id: 7, driver_id: 8 }))
+    localStorage.setItem('hisaab.challan.last', JSON.stringify({ vehicle_id: 7, driver_id: 8 }))
     setup([])
     renderForm(vi.fn(), null)
+    // the loader rickshaw and its driver used last time come back once Loader rickshaw is picked
+    await pickMode('Loader rickshaw')
     await userEvent.click(screen.getByLabelText('Customer'))
     await userEvent.click((await screen.findAllByTitle('Ali Builders'))[0])
     await userEvent.click(screen.getByLabelText('Material'))
@@ -702,6 +797,7 @@ describe('ChallanForm trips for bags and pieces', () => {
   it('trolleys keep counting their own trips, with no Trips field', async () => {
     setup([])
     renderForm(vi.fn(), null)
+    await pickMode('Tractor trolley')
     await userEvent.click(screen.getByLabelText('Material'))
     await userEvent.click((await screen.findAllByTitle('Rait (trolley)'))[0])
     await userEvent.type(screen.getByLabelText('Trolleys'), '2')

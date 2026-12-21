@@ -57,6 +57,16 @@ export const deliverySchema = z.object({
     discount: optionalMoney,
     /** UI only: the munshi typed the rate, so it is not filled in again. */
     rate_touched: z.boolean().default(false),
+    /** UI only: the optional "Fill by" is open for this material (trolley challans). */
+    fill_on: z.boolean().default(false),
+    /** Same as the challan's own fill: by a loader's bucket (its driver paid per load) or by hand. */
+    loading: z.enum(['bucket', 'hand']).nullable().optional(),
+    loader_vehicle_id: optionalId,
+    loader_driver_id: optionalId,
+    loader_pay: optionalMoney,
+    /** UI only: the challan's driver loaded this material by hand himself, for an extra sum. */
+    hand_paid: z.boolean().default(false),
+    hand_fill_pay: optionalMoney,
   })).default([]),
   /** How the customer pays for this challan: on the khata, or on the spot in full / in part. */
   pay: z.enum(['credit', 'full', 'part']).default('credit'),
@@ -79,6 +89,9 @@ export const deliverySchema = z.object({
     if (!(Number(row.qty) > 0)) ctx.addIssue({ code: 'custom', path: ['extras', i, 'qty'], message: 'Enter the quantity' })
     if (!(Number(row.rate) > 0)) ctx.addIssue({ code: 'custom', path: ['extras', i, 'rate'], message: 'Enter the rate' })
     else if (Number(row.discount) > Number(row.rate)) ctx.addIssue({ code: 'custom', path: ['extras', i, 'discount'], message: 'Discount exceeds rate' })
+    if (!row.fill_on) return
+    if (row.loading === 'bucket' && !row.loader_driver_id) ctx.addIssue({ code: 'custom', path: ['extras', i, 'loader_driver_id'], message: 'Pick the loader driver' })
+    if (row.loading === 'hand' && row.hand_paid && v.driver_id && !(Number(row.hand_fill_pay) > 0)) ctx.addIssue({ code: 'custom', path: ['extras', i, 'hand_fill_pay'], message: 'Enter how much the driver gets' })
   })
 })
 export type DeliveryForm = z.infer<typeof deliverySchema>
